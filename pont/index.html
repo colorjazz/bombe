@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pont — Claude + Gemini</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6862; --line: #e3e0da;
+    --claude: #c2613f; --gemini: #3b6fd8; --ok: #2f8a57; --warn: #b7791f; --err: #c0392b;
+    --radius: 10px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink);
+         display: flex; flex-direction: column; }
+  button { font: inherit; cursor: pointer; }
+  svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 17px; }
+  .brand .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .brand .bridge { width: 26px; height: 2px; background: linear-gradient(90deg, var(--claude), var(--gemini)); }
+  .spacer { flex: 1; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+         padding: 6px 10px; border-radius: 8px; }
+  .btn:hover { background: #f0eee9; }
+  .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.primary:disabled { opacity: .45; cursor: default; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; background: var(--panel); padding: 6px 10px; color: var(--muted); }
+  .seg button.on { background: var(--ink); color: #fff; }
+
+  main { flex: 1; overflow-y: auto; }
+  .log { max-width: 860px; margin: 0 auto; padding: 20px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
+  .empty { color: var(--muted); text-align: center; margin-top: 8vh; }
+  .empty h2 { color: var(--ink); font-weight: 600; margin-bottom: 6px; }
+  .empty ol { text-align: left; display: inline-block; margin-top: 14px; }
+
+  .msg { border-radius: var(--radius); padding: 12px 14px; }
+  .msg.user { background: #ebe8e1; align-self: flex-end; max-width: 85%; white-space: pre-wrap; }
+  .msg.assistant { background: var(--panel); border: 1px solid var(--line); }
+  .msg.error { background: #fbeceb; border: 1px solid #efc3be; color: var(--err); }
+  .msg.note { background: #fdf5e6; border: 1px solid #f0dcb4; color: var(--warn); font-size: 14px; }
+  .who { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
+  .who .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--claude); }
+  .md p { margin: .45em 0; } .md :first-child { margin-top: 0; } .md :last-child { margin-bottom: 0; }
+  .md pre { background: #f3f1ec; padding: 10px; border-radius: 8px; overflow-x: auto; font: 13px/1.45 var(--mono); }
+  .md code { font: 13px var(--mono); background: #f3f1ec; padding: 1px 4px; border-radius: 4px; }
+  .md pre code { background: none; padding: 0; }
+  .md h1, .md h2, .md h3 { font-size: 1.05em; margin: .8em 0 .3em; }
+  .md ul, .md ol { padding-left: 1.4em; margin: .4em 0; }
+  .md a { color: var(--gemini); }
+
+  .step { border: 1px solid #cdd9f3; background: #f3f6fd; border-radius: 8px; margin: 8px 0; font-size: 14px; }
+  .step summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; color: #26447f; }
+  .step summary::-webkit-details-marker { display: none; }
+  .step .task { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step .meta { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+  .step .body { padding: 0 12px 10px; border-top: 1px solid #dbe4f6; }
+  .step .body h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .step .body .md { max-height: 320px; overflow-y: auto; }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 99px; background: #dbe4f6; color: #26447f; display: inline-flex; gap: 4px; align-items: center; }
+  .spin { width: 14px; height: 14px; border: 2px solid #b9c9ee; border-top-color: var(--gemini); border-radius: 50%; animation: s .8s linear infinite; flex: none; }
+  .spin.c { border-color: #ecc9bb; border-top-color: var(--claude); }
+  @keyframes s { to { transform: rotate(360deg); } }
+  .thinking { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+  .turncost { margin-top: 8px; font: 12px var(--mono); color: var(--muted); }
+
+  footer { background: var(--panel); border-top: 1px solid var(--line); }
+  .composer { max-width: 860px; margin: 0 auto; padding: 10px 16px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; background: #eef2fb; border: 1px solid #cdd9f3; color: #26447f; padding: 3px 4px 3px 8px; border-radius: 99px; }
+  .chip button { border: 0; background: none; color: inherit; padding: 0 2px; display: inline-flex; }
+  .chip svg.i { width: 14px; height: 14px; }
+  .row { display: flex; gap: 8px; align-items: flex-end; }
+  textarea { flex: 1; resize: none; min-height: 44px; max-height: 220px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--line); font: inherit; background: #fff; }
+  textarea:focus, input:focus, select:focus { outline: 2px solid #c9c4ba; outline-offset: 0; }
+  .costbar { display: flex; flex-wrap: wrap; gap: 4px 18px; font: 12px var(--mono); color: var(--muted); padding-top: 8px; }
+  .costbar b { color: var(--ink); font-weight: 600; }
+  .costbar .save b { color: var(--ok); }
+
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 0; width: min(560px, 94vw); }
+  dialog::backdrop { background: rgba(20,18,15,.35); }
+  .dlg { padding: 18px 20px; }
+  .dlg h3 { margin: 0 0 4px; }
+  .dlg .sub { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+  fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 12px; padding: 10px 12px; }
+  legend { font-weight: 600; font-size: 13px; padding: 0 4px; display: inline-flex; align-items: center; gap: 6px; }
+  legend .dot { width: 8px; height: 8px; border-radius: 50%; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 6px 0 2px; }
+  input[type=password], input[type=text], input[type=number], select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .check { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; margin-top: 4px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .status { font-size: 12px; margin-top: 4px; }
+  .status.ok { color: var(--ok); } .status.bad { color: var(--err); }
+  .dlg .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></symbol>
+  <symbol id="i-relay" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+</svg>
+
+<header>
+  <div class="brand"><span class="dot" style="background:var(--claude)"></span><span class="bridge"></span><span class="dot" style="background:var(--gemini)"></span><span data-i18n="title">Pont</span></div>
+  <div class="spacer"></div>
+  <div class="seg" id="langSeg"><button data-lang="fr">FR</button><button data-lang="en">EN</button></div>
+  <button class="btn" id="newBtn"><svg class="i"><use href="#i-plus"/></svg><span data-i18n="newChat"></span></button>
+  <button class="btn" id="setBtn"><svg class="i"><use href="#i-gear"/></svg><span data-i18n="settings"></span></button>
+</header>
+
+<main id="scroller"><div class="log" id="log"></div></main>
+
+<footer>
+  <div class="composer">
+    <div class="chips" id="chips"></div>
+    <div class="row">
+      <button class="btn" id="attachBtn" title=""><svg class="i"><use href="#i-clip"/></svg></button>
+      <input type="file" id="fileIn" multiple hidden>
+      <textarea id="input" rows="1"></textarea>
+      <button class="btn primary" id="sendBtn"><svg class="i"><use href="#i-send"/></svg></button>
+    </div>
+    <div class="costbar">
+      <span><span data-i18n="costClaude"></span> <b id="cClaude">$0.0000</b></span>
+      <span><span data-i18n="costGemini"></span> <b id="cGemini">$0.0000</b></span>
+      <span><span data-i18n="geminiRead"></span> <b id="cRead">0</b></span>
+      <span class="save" id="saveWrap"><span data-i18n="savings"></span> <b id="cSave">—</b></span>
+    </div>
+  </div>
+</footer>
+
+<dialog id="dlg">
+  <form method="dialog" class="dlg" id="setForm">
+    <h3 data-i18n="settings"></h3>
+    <p class="sub" data-i18n="keysNote"></p>
+
+    <fieldset>
+      <legend><span class="dot" style="background:var(--claude)"></span>Claude (Anthropic)</legend>
+      <label for="kA" data-i18n="apiKey"></label>
+      <input type="password" id="kA" autocomplete="off" placeholder="sk-ant-...">
+      <div class="hint" data-i18n="kAHint"></div>
+      <div class="two">
+        <div><label for="mA" data-i18n="model"></label>
+          <select id="mA">
+            <option value="claude-opus-5-5">Claude Opus 5.5</option>
+            <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
+            <option value="claude-haiku-5-5">Claude Haiku 5.5</option>
+          </select></div>
+        <div><label for="eA" data-i18n="effort"></label>
+          <select id="eA">
+            <option value="low" data-i18n="effLow"></option>
+            <option value="medium" data-i18n="effMed"></option>
+            <option value="high" data-i18n="effHigh"></option>
+          </select></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend><span class="dot" style="background:var(--gemini)"></span>Gemini (Google AI Studio)</legend>
+      <label for="kG" data-i18n="apiKey"></label>
+      <input type="password" id="kG" autocomplete="off" placeholder="AIza...">
+      <div class="hint" data-i18n="kGHint"></div>
+      <label for="mG" data-i18n="model"></label>
+      <select id="mG"></select>
+      <div class="status" id="gStatus"></div>
+      <div class="two">
+        <div><label for="pGi" data-i18n="priceIn"></label><input type="number" id="pGi" min="0" step="0.01" placeholder="0.30"></div>
+        <div><label for="pGo" data-i18n="priceOut"></label><input type="number" id="pGo" min="0" step="0.01" placeholder="2.50"></div>
+      </div>
+      <div class="hint" data-i18n="priceHint"></div>
+    </fieldset>
+
+    <label class="check"><input type="checkbox" id="remember"><span data-i18n="remember"></span></label>
+    <div class="actions">
+      <button class="btn" value="cancel" formnovalidate data-i18n="close"></button>
+      <button class="btn primary" id="saveBtn" value="save" data-i18n="save"></button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module">
+import { Anthropic } from './vendor/anthropic.js';
+import { GoogleGenAI, createPartFromBase64, createPartFromUri } from './vendor/genai.js';
+
+/* ---------- i18n ---------- */
+const T = {
+  fr: {
+    title: 'Pont', newChat: 'Nouvelle conversation', settings: 'Réglages',
+    costClaude: 'Claude', costGemini: 'Gemini', geminiRead: 'Lu par Gemini (jetons)', savings: 'Économie estimée',
+    keysNote: "Vos clés restent dans ce navigateur et sont envoyées seulement à Anthropic et à Google. Ce sont des clés d'API facturées à l'usage, distinctes des abonnements Claude Pro ou Gemini Advanced.",
+    apiKey: "Clé d'API", model: 'Modèle', effort: 'Effort',
+    effLow: 'Faible (moins cher)', effMed: 'Moyen', effHigh: 'Élevé (plus soigné)',
+    kAHint: 'À créer sur console.anthropic.com, rubrique API Keys.',
+    kGHint: 'À créer sur aistudio.google.com, rubrique Get API key.',
+    priceIn: 'Prix entrée ($ / 1 M jetons)', priceOut: 'Prix sortie ($ / 1 M jetons)',
+    priceHint: "Copiez les tarifs du modèle choisi depuis la page de prix de Google : ils servent seulement au calcul des coûts affichés.",
+    remember: 'Mémoriser les clés sur cet appareil', close: 'Fermer', save: 'Enregistrer',
+    placeholder: 'Écrivez votre demande. Joignez des fichiers volumineux : Gemini les lira pour Claude.',
+    attach: 'Joindre des fichiers (lus par Gemini)',
+    emptyH: 'Claude dirige, Gemini fait la lecture lourde',
+    emptyP: "Claude raisonne et rédige la réponse finale. Il confie à Gemini, moins cher, la lecture des longs documents, des PDF, des images, des vidéos et les recherches Google.",
+    emptyS1: 'Ouvrez Réglages et collez vos deux clés d’API.',
+    emptyS2: 'Joignez éventuellement des fichiers avec le trombone.',
+    emptyS3: 'Posez votre question : chaque délégation à Gemini apparaît avec son coût.',
+    needKeys: 'Ajoutez vos deux clés dans Réglages pour commencer.',
+    you: 'Vous', delegated: 'Délégué à Gemini', task: 'Consigne de Claude', result: 'Réponse de Gemini',
+    search: 'Recherche Google', files: n => n > 1 ? `${n} fichiers` : '1 fichier', failed: 'erreur', working: 'Claude réfléchit…', geminiWorking: 'Gemini travaille…',
+    turnCost: 'Ce tour', refusal: "Claude a refusé cette demande. Elle a été retirée de la conversation ; reformulez-la si besoin.",
+    truncated: 'Réponse coupée : limite de longueur atteinte.', stopped: 'Interrompu.', tooMany: "Arrêt après trop d'allers-retours avec Gemini.",
+    gOk: n => `Connecté : ${n} modèles disponibles.`, gBad: 'Clé Gemini refusée ou réseau indisponible.',
+    uploading: 'Envoi à Gemini…', noPrice: 'prix Gemini non saisi',
+    confirmNew: 'Effacer la conversation en cours ?',
+  },
+  en: {
+    title: 'Bridge', newChat: 'New conversation', settings: 'Settings',
+    costClaude: 'Claude', costGemini: 'Gemini', geminiRead: 'Read by Gemini (tokens)', savings: 'Estimated savings',
+    keysNote: 'Your keys stay in this browser and are sent only to Anthropic and Google. These are pay-per-use API keys, separate from Claude Pro or Gemini Advanced subscriptions.',
+    apiKey: 'API key', model: 'Model', effort: 'Effort',
+    effLow: 'Low (cheaper)', effMed: 'Medium', effHigh: 'High (more thorough)',
+    kAHint: 'Create one at console.anthropic.com, under API Keys.',
+    kGHint: 'Create one at aistudio.google.com, under Get API key.',
+    priceIn: 'Input price ($ / 1M tokens)', priceOut: 'Output price ($ / 1M tokens)',
+    priceHint: "Copy the chosen model's rates from Google's pricing page. They are used only for the cost figures shown here.",
+    remember: 'Remember keys on this device', close: 'Close', save: 'Save',
+    placeholder: 'Type your request. Attach large files: Gemini will read them for Claude.',
+    attach: 'Attach files (read by Gemini)',
+    emptyH: 'Claude leads, Gemini does the heavy reading',
+    emptyP: 'Claude reasons and writes the final answer. It hands the cheaper Gemini the reading of long documents, PDFs, images and videos, plus Google searches.',
+    emptyS1: 'Open Settings and paste your two API keys.',
+    emptyS2: 'Optionally attach files with the paperclip.',
+    emptyS3: 'Ask your question: each hand-off to Gemini is shown with its cost.',
+    needKeys: 'Add both keys in Settings to start.',
+    you: 'You', delegated: 'Delegated to Gemini', task: "Claude's instructions", result: "Gemini's answer",
+    search: 'Google Search', files: n => n > 1 ? `${n} files` : '1 file', failed: 'error', working: 'Claude is thinking…', geminiWorking: 'Gemini is working…',
+    turnCost: 'This turn', refusal: 'Claude declined this request. It was removed from the conversation; rephrase it if needed.',
+    truncated: 'Answer cut off: length limit reached.', stopped: 'Stopped.', tooMany: 'Stopped after too many round trips with Gemini.',
+    gOk: n => `Connected: ${n} models available.`, gBad: 'Gemini key rejected or network unavailable.',
+    uploading: 'Uploading to Gemini…', noPrice: 'Gemini price not set',
+    confirmNew: 'Clear the current conversation?',
+  },
+};
+let lang = localStorage.getItem('pont.lang') || (navigator.language || 'fr').slice(0, 2);
+if (!T[lang]) lang = 'en';
+const t = k => T[lang][k];
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('#langSeg button').forEach(b => b.classList.toggle('on', b.dataset.lang === lang));
+  $('input').placeholder = t('placeholder');
+  $('attachBtn').title = t('attach');
+  document.title = `${t('title')} — Claude + Gemini`;
+  if (!history.length) renderEmpty();
+}
+
+/* ---------- settings ---------- */
+const $ = id => document.getElementById(id);
+const store = () => (localStorage.getItem('pont.remember') === '1' ? localStorage : sessionStorage);
+const cfg = {
+  get kA() { return store().getItem('pont.kA') || ''; },
+  get kG() { return store().getItem('pont.kG') || ''; },
+  get mA() { return localStorage.getItem('pont.mA') || 'claude-opus-5-5'; },
+  get eA() { return localStorage.getItem('pont.eA') || 'medium'; },
+  get mG() { return localStorage.getItem('pont.mG') || 'gemini-flash-latest'; },
+  get pGi() { return parseFloat(localStorage.getItem('pont.pGi')) || 0; },
+  get pGo() { return parseFloat(localStorage.getItem('pont.pGo')) || 0; },
+};
+
+// Anthropic first-party prices, $ per 1M tokens. Cache writes (5 min) bill at 1.25x input.
+const CLAUDE_PRICES = {
+  'claude-opus-5-5':   { in: 4.00, out: 20.00, cacheRead: 0.20 },
+  'claude-sonnet-5-5': { in: 2.00, out: 10.00, cacheRead: 0.10 },
+  'claude-haiku-5-5':  { in: 0.10, out: 0.50,  cacheRead: 0.01 },
+  'claude-opus-5':     { in: 5.00, out: 25.00, cacheRead: 0.50 },
+  'claude-sonnet-5':   { in: 2.00, out: 10.00, cacheRead: 0.20 },
+  'claude-opus-4-8':   { in: 5.00, out: 25.00, cacheRead: 0.50 },
+};
+const priceFor = model => CLAUDE_PRICES[model] || CLAUDE_PRICES[cfg.mA];
+
+async function loadGeminiModels(key, keep) {
+  const sel = $('mG'), st = $('gStatus');
+  const fallback = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-pro-latest'];
+  let ids = [];
+  if (key) {
+    try {
+      const ai = new GoogleGenAI({ apiKey: key });
+      const pager = await ai.models.list({ config: { pageSize: 100 } });
+      for await (const m of pager) {
+        if ((m.supportedActions || []).includes('generateContent') && /gemini/.test(m.name)) ids.push(m.name.replace(/^models\//, ''));
+      }
+      st.textContent = t('gOk')(ids.length); st.className = 'status ok';
+    } catch (e) { st.textContent = t('gBad'); st.className = 'status bad'; }
+  } else { st.textContent = ''; }
+  const all = [...new Set([...fallback, ...ids.sort()])];
+  sel.innerHTML = all.map(id => `<option value="${id}">${id}</option>`).join('');
+  sel.value = all.includes(keep) ? keep : fallback[0];
+}
+
+function openSettings() {
+  $('kA').value = cfg.kA; $('kG').value = cfg.kG; $('mA').value = cfg.mA; $('eA').value = cfg.eA;
+  $('pGi').value = localStorage.getItem('pont.pGi') || ''; $('pGo').value = localStorage.getItem('pont.pGo') || '';
+  $('remember').checked = localStorage.getItem('pont.remember') === '1';
+  loadGeminiModels(cfg.kG, cfg.mG);
+  $('dlg').showModal();
+}
+$('kG').addEventListener('change', () => loadGeminiModels($('kG').value.trim(), $('mG').value));
+$('setForm').addEventListener('submit', e => {
+  if (e.submitter?.value !== 'save') return;
+  const remember = $('remember').checked;
+  for (const s of [localStorage, sessionStorage]) { s.removeItem('pont.kA'); s.removeItem('pont.kG'); }
+  localStorage.setItem('pont.remember', remember ? '1' : '0');
+  store().setItem('pont.kA', $('kA').value.trim());
+  store().setItem('pont.kG', $('kG').value.trim());
+  for (const k of ['mA', 'eA', 'mG', 'pGi', 'pGo']) localStorage.setItem('pont.' + k, $(k).value);
+  renderTotals();
+});
+
+/* ---------- state ---------- */
+let history = [];          // Anthropic messages, append-only within a conversation
+const attachments = [];    // { id, name, mime, size, file, part? }
+let attSeq = 0;
+const totals = { claude: 0, gemini: 0, geminiIn: 0, savings: 0 };
+let busy = false, abortCtl = null;
+
+/* ---------- Gemini side ---------- */
+const GEMINI_SYSTEM = `You are a research and reading assistant working for another AI (Claude), not for an end user.
+Do exactly the task you are given. Be faithful to the sources: quote exact figures, names, dates and short passages verbatim when they matter, and say plainly when something is not in the material or you are unsure.
+Be dense and well organised; no pleasantries, no preamble. Claude will write the final answer, so give it the facts it needs, not a polished essay.`;
+
+const INLINE_LIMIT = 15 * 1024 * 1024;
+const isTextLike = a => /^text\/|json|xml|csv|javascript|markdown|yaml/.test(a.mime) || /\.(txt|md|csv|json|xml|ya?ml|js|ts|py|html?|css|log)$/i.test(a.name);
+
+async function partFor(ai, a) {
+  if (a.part) return a.part;
+  if (isTextLike(a) && a.size <= INLINE_LIMIT) {
+    a.part = { text: `--- File: ${a.name} ---\n${await a.file.text()}\n--- End of ${a.name} ---` };
+  } else if (a.size <= INLINE_LIMIT) {
+    const b64 = await new Promise((res, rej) => {
+      const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(a.file);
+    });
+    a.part = createPartFromBase64(b64, a.mime);
+  } else {
+    let f = await ai.files.upload({ file: a.file, config: { mimeType: a.mime, displayName: a.name } });
+    for (let i = 0; i < 60 && f.state === 'PROCESSING'; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      f = await ai.files.get({ name: f.name });
+    }
+    if (f.state === 'FAILED') throw new Error(`Gemini could not process ${a.name}`);
+    a.part = createPartFromUri(f.uri, f.mimeType);
+  }
+  return a.part;
+}
+
+async function askGemini({ task, attachments: ids = [], google_search = false }, ui) {
+  const ai = new GoogleGenAI({ apiKey: cfg.kG });
+  const parts = [];
+  const used = [];
+  for (const id of ids) {
+    const a = attachments.find(x => x.id === id);
+    if (!a) continue;
+    parts.push({ text: `[Attachment ${a.id}: ${a.name}]` });
+    parts.push(await partFor(ai, a));
+    used.push(a.name);
+  }
+  parts.push({ text: task });
+  const res = await ai.models.generateContent({
+    model: cfg.mG,
+    contents: [{ role: 'user', parts }],
+    config: {
+      systemInstruction: GEMINI_SYSTEM,
+      ...(google_search ? { tools: [{ googleSearch: {} }] } : {}),
+      abortSignal: abortCtl?.signal,
+    },
+  });
+  let text = res.text || '';
+  const chunks = res.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+  const sources = chunks.map(c => c.web).filter(w => w?.uri);
+  if (sources.length) text += '\n\nSources:\n' + sources.map((w, i) => `[${i + 1}] ${w.title || w.uri} — ${w.uri}`).join('\n');
+  const u = res.usageMetadata || {};
+  const inTok = (u.promptTokenCount || 0) + (u.toolUsePromptTokenCount || 0);
+  const outTok = (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0);
+  const cost = (inTok * cfg.pGi + outTok * cfg.pGo) / 1e6;
+  return { text: text || '(empty response)', inTok, outTok, cost, used };
+}
+
+/* ---------- Claude side ---------- */
+const CLAUDE_SYSTEM = `You are the lead assistant in an app that pairs you with Google Gemini to get work done well and cheaply.
+You do the thinking: understanding the request, planning, judging evidence, reasoning, and writing the final answer to the user.
+Through the ask_gemini tool you can hand Gemini work that is cheaper or only possible on its side:
+- Reading the user's attached files. You cannot see attachments yourself; each user message lists the ones available by id. Gemini reads PDFs, images, audio, video and long text.
+- Current information from the web, with google_search set to true. You have no other web access.
+- Bulk reading, summarising, extracting or translating large amounts of material.
+Delegate when the task involves attachments, current facts, or lots of reading; answer directly when you can do so from your own knowledge in a short reply, since a hand-off has its own cost and latency.
+Give Gemini focused, self-contained instructions: say exactly what to extract or answer and in what shape (for example "list every deadline with its date and the page it appears on"), and ask for verbatim quotes where precision matters. Ask for what you need, not a full dump of the document.
+Independent sub-tasks (different files, different questions) can be sent as parallel ask_gemini calls in one turn.
+Check Gemini's output critically: if it looks incomplete or inconsistent, ask a sharper follow-up. When you rely on Gemini's web results, cite the sources it returned.
+Reply in the language the user writes in.`;
+
+const TOOL = {
+  name: 'ask_gemini',
+  description: 'Send a self-contained task to Google Gemini and get its text answer back. Use it to read attached files (pass their ids), to search the web with Google (google_search: true), or for bulk reading, summarising, extraction or translation. Gemini only sees what you put in task plus the listed attachments; it does not see the conversation.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      task: { type: 'string', description: 'Complete instructions for Gemini, including the exact output you want back.' },
+      attachments: { type: 'array', items: { type: 'string' }, description: 'Ids of attached files Gemini should read, e.g. ["f1"]. Empty array if none.' },
+      google_search: { type: 'boolean', description: 'true to let Gemini ground its answer in Google Search results.' },
+    },
+    required: ['task', 'attachments', 'google_search'],
+    additionalProperties: false,
+  },
+  strict: true,
+};
+
+function claudeCost(model, u) {
+  const p = priceFor(model);
+  return ((u.input_tokens || 0) * p.in + (u.cache_creation_input_tokens || 0) * p.in * 1.25 +
+          (u.cache_read_input_tokens || 0) * p.cacheRead + (u.output_tokens || 0) * p.out) / 1e6;
+}
+
+function attachmentNote() {
+  if (!attachments.length) return '';
+  const fmt = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+  return '\n\n[Attachments available to Gemini: ' + attachments.map(a => `${a.id} = ${a.name} (${a.mime}, ${fmt(a.size)})`).join('; ') + ']';
+}
+
+async function send() {
+  const text = $('input').value.trim();
+  if (busy || !text) return;
+  if (!cfg.kA || !cfg.kG) { addNote(t('needKeys'), 'note'); openSettings(); return; }
+
+  busy = true; abortCtl = new AbortController(); setSendState();
+  $('input').value = ''; autoGrow();
+  if (!history.length) $('log').innerHTML = '';
+  addUser(text);
+  const startLen = history.length;
+  history.push({ role: 'user', content: [{ type: 'text', text: text + attachmentNote() }] });
+
+  const client = new Anthropic({ apiKey: cfg.kA, dangerouslyAllowBrowser: true });
+  const box = addAssistant();
+  const turn = { claude: 0, gemini: 0 };
+
+  try {
+    for (let iter = 0; ; iter++) {
+      if (iter >= 15) { addLine(box, t('tooMany'), 'note'); break; }
+      const wait = thinkingRow(box, t('working'), 'c');
+      const resp = await client.beta.messages.create({
+        model: cfg.mA,
+        max_tokens: 16000,
+        system: CLAUDE_SYSTEM,
+        tools: [TOOL],
+        messages: history,
+        cache_control: { type: 'ephemeral' },
+        output_config: { effort: cfg.eA },
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+      }, { signal: abortCtl.signal });
+      wait.remove();
+
+      const c = claudeCost(resp.model, resp.usage || {});
+      turn.claude += c; totals.claude += c; renderTotals();
+
+      if (resp.stop_reason === 'refusal') {
+        history.length = startLen; // drop the declined exchange so the conversation stays usable
+        addLine(box, t('refusal'), 'note');
+        break;
+      }
+      history.push({ role: 'assistant', content: resp.content });
+      for (const b of resp.content) if (b.type === 'text' && b.text.trim()) addMd(box, b.text);
+
+      if (resp.stop_reason === 'pause_turn') continue;
+      const calls = resp.content.filter(b => b.type === 'tool_use');
+      if (resp.stop_reason === 'max_tokens') {
+        addLine(box, t('truncated'), 'note');
+        if (calls.length) history.push({ role: 'user', content: calls.map(b => ({ type: 'tool_result', tool_use_id: b.id, is_error: true, content: 'Not run: response was cut off.' })) });
+        break;
+      }
+      if (resp.stop_reason !== 'tool_use' || !calls.length) break;
+
+      const results = await Promise.all(calls.map(async b => {
+        const step = addStep(box, b.input);
+        try {
+          const r = await askGemini(b.input, step);
+          turn.gemini += r.cost; totals.gemini += r.cost; totals.geminiIn += r.inTok;
+          // What Claude would have paid to read the same input itself, minus what Gemini cost.
+          if (cfg.pGi) totals.savings += r.inTok * priceFor(resp.model).in / 1e6 - r.cost;
+          finishStep(step, r);
+          renderTotals();
+          return { type: 'tool_result', tool_use_id: b.id, content: r.text };
+        } catch (e) {
+          failStep(step, e);
+          return { type: 'tool_result', tool_use_id: b.id, is_error: true, content: 'Gemini error: ' + (e.message || String(e)) };
+        }
+      }));
+      history.push({ role: 'user', content: results });
+    }
+  } catch (e) {
+    box.querySelectorAll('.thinking').forEach(n => n.remove());
+    if (abortCtl.signal.aborted) addLine(box, t('stopped'), 'note');
+    else addLine(box, explainError(e), 'error');
+    // Keep the history valid: an assistant tool_use must always be followed by its results.
+    const last = history[history.length - 1];
+    if (last?.role === 'assistant') {
+      const calls = last.content.filter(b => b.type === 'tool_use');
+      if (calls.length) history.push({ role: 'user', content: calls.map(b => ({ type: 'tool_result', tool_use_id: b.id, is_error: true, content: 'Interrupted.' })) });
+    } else if (history.length === startLen + 1) {
+      history.length = startLen;
+    }
+  } finally {
+    const tc = document.createElement('div');
+    tc.className = 'turncost';
+    tc.textContent = `${t('turnCost')}${lang === 'fr' ? ' :' : ':'} Claude $${turn.claude.toFixed(4)} · Gemini $${turn.gemini.toFixed(4)}${cfg.pGi ? '' : ' (' + t('noPrice') + ')'}`;
+    box.appendChild(tc);
+    busy = false; abortCtl = null; setSendState(); scrollDown();
+  }
+}
+
+function explainError(e) {
+  if (e instanceof Anthropic.AuthenticationError) return 'Anthropic: ' + (lang === 'fr' ? 'clé refusée.' : 'key rejected.');
+  if (e instanceof Anthropic.RateLimitError) return 'Anthropic: ' + (lang === 'fr' ? 'limite de débit atteinte, réessayez dans un instant.' : 'rate limited, try again shortly.');
+  if (e instanceof Anthropic.APIError) return `Anthropic ${e.status ?? ''}: ${e.error?.error?.message || e.message}`;
+  return e.message || String(e);
+}
+
+/* ---------- rendering ---------- */
+function esc(s) { return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function inline(s) {
+  return s.replace(/`([^`]+)`/g, '<code>$1</code>')
+          .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+          .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+          .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+          .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+}
+function md(src) {
+  const out = []; const lines = esc(src).split('\n'); let i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^```/.test(l)) { const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; out.push(`<pre><code>${buf.join('\n')}</code></pre>`); continue; }
+    const h = l.match(/^(#{1,6})\s+(.*)/); if (h) { const n = Math.min(3, h[1].length); out.push(`<h${n}>${inline(h[2])}</h${n}>`); i++; continue; }
+    if (/^\s*[-*]\s+/.test(l)) { const it = []; while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) it.push(`<li>${inline(lines[i++].replace(/^\s*[-*]\s+/, ''))}</li>`); out.push(`<ul>${it.join('')}</ul>`); continue; }
+    if (/^\s*\d+[.)]\s+/.test(l)) { const it = []; while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) it.push(`<li>${inline(lines[i++].replace(/^\s*\d+[.)]\s+/, ''))}</li>`); out.push(`<ol>${it.join('')}</ol>`); continue; }
+    if (!l.trim()) { i++; continue; }
+    const p = []; while (i < lines.length && lines[i].trim() && !/^(```|#{1,6}\s|\s*[-*]\s|\s*\d+[.)]\s)/.test(lines[i])) p.push(inline(lines[i++]));
+    out.push(`<p>${p.join('<br>')}</p>`);
+  }
+  return out.join('');
+}
+
+const icon = (id, extra = '') => `<svg class="i" ${extra}><use href="#i-${id}"/></svg>`;
+function scrollDown() { const s = $('scroller'); s.scrollTop = s.scrollHeight; }
+function addUser(text) {
+  const d = document.createElement('div'); d.className = 'msg user'; d.textContent = text; $('log').appendChild(d); scrollDown();
+}
+function addAssistant() {
+  const d = document.createElement('div'); d.className = 'msg assistant';
+  d.innerHTML = `<div class="who"><span class="dot"></span>Claude</div>`; $('log').appendChild(d); scrollDown(); return d;
+}
+function addMd(box, text) { const d = document.createElement('div'); d.className = 'md'; d.innerHTML = md(text); box.appendChild(d); scrollDown(); }
+function addLine(box, text, cls) { const d = document.createElement('div'); d.className = 'msg ' + cls; d.style.marginTop = '8px'; d.textContent = text; box.appendChild(d); scrollDown(); }
+function addNote(text, cls) { if (!history.length) $('log').innerHTML = ''; const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; $('log').appendChild(d); }
+function thinkingRow(box, text, cls = '') {
+  const d = document.createElement('div'); d.className = 'thinking'; d.innerHTML = `<span class="spin ${cls}"></span>${esc(text)}`; box.appendChild(d); scrollDown(); return d;
+}
+function addStep(box, input) {
+  const d = document.createElement('details'); d.className = 'step';
+  const tags = [];
+  if (input.google_search) tags.push(`<span class="tag">${icon('globe', 'style="width:12px;height:12px"')}${t('search')}</span>`);
+  if (input.attachments?.length) tags.push(`<span class="tag">${icon('file', 'style="width:12px;height:12px"')}${t('files')(input.attachments.length)}</span>`);
+  d.innerHTML = `<summary><span class="spin"></span>${icon('relay')}<span class="task">${esc(t('delegated'))} — ${esc(input.task || '')}</span>${tags.join('')}<span class="meta">${esc(t('geminiWorking'))}</span></summary>
+    <div class="body"><h4>${esc(t('task'))}</h4><div class="md">${md(input.task || '')}</div><div class="res"></div></div>`;
+  box.appendChild(d); scrollDown(); return d;
+}
+function finishStep(step, r) {
+  step.querySelector('.spin')?.remove();
+  step.querySelector('.meta').textContent = `${r.inTok.toLocaleString()} → ${r.outTok.toLocaleString()} tok · $${r.cost.toFixed(4)}`;
+  step.querySelector('.res').innerHTML = `<h4>${esc(t('result'))}</h4><div class="md">${md(r.text)}</div>`;
+}
+function failStep(step, e) {
+  step.querySelector('.spin')?.remove();
+  step.querySelector('.meta').textContent = t('failed');
+  step.querySelector('.res').innerHTML = `<h4>${esc(t('result'))}</h4><div class="md" style="color:var(--err)">${esc(e.message || String(e))}</div>`;
+  step.open = true;
+}
+function renderEmpty() {
+  $('log').innerHTML = `<div class="empty"><h2>${esc(t('emptyH'))}</h2><div>${esc(t('emptyP'))}</div>
+    <ol><li>${esc(t('emptyS1'))}</li><li>${esc(t('emptyS2'))}</li><li>${esc(t('emptyS3'))}</li></ol></div>`;
+}
+function renderTotals() {
+  $('cClaude').textContent = '$' + totals.claude.toFixed(4);
+  $('cGemini').textContent = cfg.pGi ? '$' + totals.gemini.toFixed(4) : '(' + t('noPrice') + ')';
+  $('cRead').textContent = totals.geminiIn.toLocaleString();
+  $('cSave').textContent = cfg.pGi && totals.geminiIn ? '$' + totals.savings.toFixed(4) : '—';
+}
+function renderChips() {
+  $('chips').innerHTML = attachments.map(a => `<span class="chip">${icon('file')}${esc(a.id)} · ${esc(a.name)}<button data-rm="${a.id}" title="remove">${icon('x')}</button></span>`).join('');
+}
+function setSendState() {
+  $('sendBtn').innerHTML = busy ? icon('stop') : icon('send');
+  $('sendBtn').disabled = false;
+}
+function autoGrow() { const ta = $('input'); ta.style.height = 'auto'; ta.style.height = Math.min(220, ta.scrollHeight) + 'px'; }
+
+/* ---------- events ---------- */
+$('langSeg').addEventListener('click', e => { const l = e.target.dataset.lang; if (l) { lang = l; localStorage.setItem('pont.lang', l); applyLang(); renderTotals(); } });
+$('setBtn').addEventListener('click', openSettings);
+$('newBtn').addEventListener('click', () => {
+  if (busy) return;
+  if (history.length && !confirm(t('confirmNew'))) return;
+  history = []; attachments.length = 0; renderChips();
+  Object.assign(totals, { claude: 0, gemini: 0, geminiIn: 0, savings: 0 }); renderTotals(); renderEmpty();
+});
+$('attachBtn').addEventListener('click', () => $('fileIn').click());
+$('fileIn').addEventListener('change', e => {
+  for (const f of e.target.files) attachments.push({ id: 'f' + (++attSeq), name: f.name, mime: f.type || 'text/plain', size: f.size, file: f });
+  e.target.value = ''; renderChips();
+});
+$('chips').addEventListener('click', e => {
+  const b = e.target.closest('[data-rm]'); if (!b) return;
+  const i = attachments.findIndex(a => a.id === b.dataset.rm); if (i >= 0) attachments.splice(i, 1); renderChips();
+});
+$('sendBtn').addEventListener('click', () => { if (busy) abortCtl?.abort(); else send(); });
+$('input').addEventListener('input', autoGrow);
+$('input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+
+applyLang(); renderTotals(); setSendState();
+if (!cfg.kA || !cfg.kG) setTimeout(openSettings, 300);
+</script>
+</body>
+</html>
