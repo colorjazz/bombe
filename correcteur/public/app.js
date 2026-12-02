@@ -3964,7 +3964,7 @@ function showOnboard() {
     panel.replaceChildren(
       h('h2', { textContent: L('Bienvenue ! Vous enseignez…', 'Welcome! You teach…') }),
       h('p', { class: 'g-sub', textContent: L('L’appli s’adapte à votre niveau : exemples, barèmes et options. Vous pourrez le changer en tout temps.', 'The app adapts to your level: examples, scales and options. You can change it at any time.') }),
-      h('div', { class: 'g-choices three' }, [['primaire', L('au primaire', 'Elementary school')], ['secondaire', L('au secondaire', 'High school')], ['cegep', L('au cégep', 'College')]].map(([n, t]) =>
+      h('div', { class: 'g-choices three' }, [['primaire', L('au primaire', 'Elementary')], ['secondaire', L('au secondaire', 'Middle & high school')], ['cegep', L('au cégep', 'Post-secondary')]].map(([n, t]) =>
         h('button', { type: 'button', class: 'g-choice big', onclick: () => { setNiveau(n, false); modeScreen(); } }, gIcon(n), h('b', { textContent: t })))));
   } else modeScreen();
   document.body.append(box);
