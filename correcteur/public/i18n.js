@@ -166,7 +166,7 @@ const EN = {
   'Guide': 'Guide', "Le guide s'ouvre dans un nouvel onglet : vos résultats restent ici": 'The guide opens in a new tab: your results stay here',
   'Pas encore prêt à essayer ?': 'Not ready to try yet?', "Découvrez tout ce que fait l'outil dans le guide": 'See everything the tool does in the guide',
   'Bienvenue dans Brûle la pile': 'Welcome to Burn the Pile',
-  'Ajoutez votre corrigé': 'Add your answer key', "(texte, PDF ou photos) : il n'est pas facturé.": '(text, PDF or photos): it is not charged.',
+  'Ajoutez votre corrigé': 'Add your answer key or rubric', "(texte, PDF ou photos) : il n'est pas facturé.": '(text, PDF or photos): it is not charged.',
   'Déposez les copies': 'Drop the student work', '(un PDF numérisé, des photos, ou numérisez-les avec votre téléphone).': '(a scanned PDF, photos, or scan them with your phone).',
   'Cliquez sur « Corriger »': 'Click “Grade”', ", puis relisez et ajustez avant d'exporter.": ', then review and adjust before exporting.',
   'À savoir': 'Good to know', "Rien n'est sauvegardé": 'Nothing is saved', ', pour protéger vos élèves : téléchargez le CSV ou imprimez avant de partir.': ', to protect your students: download the CSV or print before you leave.',
@@ -371,7 +371,8 @@ const PATTERNS = [
   [/^(\d+) pages? · (\d+) copie(?:\(s\)|s)? corrigée(?:\(s\)|s)?(.*)$/, (m, n, g, rest) => `${n} page(s) · ${g} paper(s) marked${rest.replace(' · correction en cours…', ' · grading…').replace(' · en attente : ', ' · waiting: ')}`],
   [/^(\d+) page(?:\(s\)|s)? photographiée(?:\(s\)|s)?\.( La correction se poursuit\.)?$/, (m, n, r) => `${n} page(s) captured.${r ? ' Grading continues.' : ''}`],
   [/^(\d+) pages ont été ajoutées\. Solde : (\d+) pages\.$/, '$1 pages added. Balance: $2 pages.'],
-  [/^(\d+) pages? restantes?$/, '$1 pages left'],
+  [/^1 page restante$/, '1 page left'],
+  [/^([\d,]+) pages? restantes?$/, '$1 pages left'], // « 1,800 » : séparateur des milliers en anglais
   [/^Copie (\d+)(.*) · (\d+) pages?$/, 'Paper $1$2 · $3 page(s)'],
   [/^(\d+) copie(?:\(s\)|s)? · (\d+) page(?:\(s\)|s)?$/, '$1 paper(s) · $2 page(s)'],
   [/^(\d+) pages seront décomptées$/, '$1 pages will be used'], [/^1 page sera décomptée$/, '1 page will be used'],
