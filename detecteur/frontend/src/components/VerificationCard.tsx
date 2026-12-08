@@ -57,6 +57,7 @@ const STRINGS = {
     statusGroup: "Note de l'enseignant pour cette question",
     copy: "Copier",
     copied: "Copié",
+    copyFailed: "Le navigateur a refusé l'accès au presse-papiers.",
     print: "Imprimer la carte",
     local: "Traitement local : le texte ne quitte pas cet ordinateur",
     cloud: (p: string) => `Le texte sera envoyé à un service externe (${p})`,
@@ -85,6 +86,7 @@ const STRINGS = {
     statusGroup: "Teacher note for this question",
     copy: "Copy",
     copied: "Copied",
+    copyFailed: "The browser refused clipboard access.",
     print: "Print card",
     local: "Local processing: the text stays on this computer",
     cloud: (p: string) => `The text will be sent to an external service (${p})`,
@@ -436,9 +438,13 @@ export default function VerificationCard({
 
   async function copy() {
     if (!card) return;
-    await navigator.clipboard.writeText(cardAsText(card, statuses));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    try {
+      await navigator.clipboard.writeText(cardAsText(card, statuses));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError(t.copyFailed);
+    }
   }
 
   const counts = useMemo(() => {
