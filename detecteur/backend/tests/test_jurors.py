@@ -37,7 +37,10 @@ def test_markers_not_double_counted():
     assert found == ["joue un rôle crucial"] and score == 1.0
 
 
-def test_stylometry_separates_examples():
+def test_stylometry_separates_examples(monkeypatch):
+    # Tests the features themselves, independently of the calibration files in calibration/.
+    import app.scoring.calibration as cal
+    monkeypatch.setattr(cal, "load", lambda *a: None)
     ai = Stylometry().analyze(doc(AI_FR, "fr"))
     human = Stylometry().analyze(doc(HUMAN_EN, "en"))
     assert ai.status == human.status == "ok"
