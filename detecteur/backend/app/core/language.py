@@ -35,3 +35,12 @@ def detect_language(text: str) -> LanguageGuess:
         code = "unknown"
     mixed = second is not None and second.value > 0.25
     return LanguageGuess(code, round(best.value, 3), mixed)
+
+
+def best_language(text: str, default: str = "fr") -> str:
+    """Always returns "fr" or "en": the most likely of the two, even when uncertain."""
+    sample = text[:5000]
+    if len(sample.split()) < 3:
+        return default
+    values = _detector().compute_language_confidence_values(sample)
+    return _CODES.get(values[0].language, default) if values else default

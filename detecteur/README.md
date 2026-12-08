@@ -16,7 +16,8 @@ calibré, son poids et son explication.
 | 2 | Pré-vérification forensique + nettoyeur PDF + extraction .txt/.docx/.pdf | fait |
 | 3 | Jurés stylométrie et Fast-DetectGPT, outil de calibration | fait (calibration provisoire, corpus à fournir) |
 | 4 | Binoculars, classifieurs supervisés, juré sloptotal | à venir |
-| 5 | Frontend React + Vite + TypeScript + Tailwind v4 | à venir |
+| 5 | Frontend React + Vite + TypeScript + Tailwind v4 | en cours (carte de vérification faite) |
+| 5b | Carte de vérification orale « 2 minutes » | fait |
 | 6 | Corpus FR + fine-tuning mDeBERTa ; ImBD (textes retouchés) | à venir |
 
 ## Installation du backend
@@ -138,6 +139,40 @@ entier dans `disabled_rules`.
 
 Les espaces insécables de la typographie française (devant `; : ! ?`, dans
 `« »`, `10 000`, `5 km`) ne sont **pas** signalées comme suspectes.
+
+## Carte de vérification orale (« 2 minutes »)
+
+Plutôt que de s'en remettre à un pourcentage, l'enseignant obtient quatre questions
+à poser à l'élève pour vérifier qu'il maîtrise son propre texte : vocabulaire,
+reformulation, démarche, transfert (« et si… »). Chaque question cite un extrait
+exact du texte, avec les indices d'une réponse appropriée et les signaux à
+approfondir. Un rappel d'équité (15 à 20 secondes de réflexion, réponse écrite
+possible) figure sur chaque carte.
+
+`POST /api/verification-questions` : `{"text", "grade_level", "flagged_paragraphs"?}`.
+Le serveur détecte la langue, vérifie que chaque extrait cité existe vraiment dans
+le texte (sinon nouvelle tentative), et indique si le texte a quitté la machine.
+
+Fournisseur du modèle (variables d'environnement) :
+
+| `LLM_PROVIDER` | Où va le texte | Réglages |
+|---|---|---|
+| `ollama` (défaut) | reste sur la machine | `ollama pull qwen2.5:7b` ; `OLLAMA_URL` (local uniquement) |
+| `anthropic` | Anthropic (cloud) | `pip install -e ".[llm-cloud]"`, puis `ant auth login` ou `ANTHROPIC_API_KEY` |
+| `gemini` | Google (cloud) | `GEMINI_API_KEY` et `LLM_MODEL` obligatoires |
+| `none` | — | génération désactivée |
+
+`GET /api/llm` indique le fournisseur actif : l'interface l'affiche **avant** la
+génération. Les fournisseurs cloud envoient le texte de l'élève hors de la
+machine : vérifiez que c'est permis par votre établissement.
+
+## Frontend
+
+```bash
+cd detecteur/frontend
+npm install
+npm run dev        # http://127.0.0.1:5173, l'API est relayée vers le port 8000
+```
 
 ## Confidentialité
 

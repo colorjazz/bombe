@@ -135,3 +135,40 @@ class HealthOut(BaseModel):
     ram_available_gb: float
     gpu_name: str | None
     torch_available: bool
+
+
+# --- Carte de vérification orale (« 2 minutes ») ---------------------------------
+
+GradeLevel = Literal["Secondary 1-2", "Secondary 3-4", "Secondary 5", "CEGEP / College"]
+Category = Literal["vocabulary", "paraphrase", "process", "transfer"]
+
+
+class VerificationIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=MAX_CHARS, description="The student's submitted text")
+    grade_level: GradeLevel
+    flagged_paragraphs: list[str] | None = Field(
+        None, max_length=5, description="Highest-scoring paragraphs from the detector, to prioritise")
+    language: Literal["fr", "en"] | None = Field(None, description="Force the card language (default: detected)")
+
+
+class VerificationQuestion(BaseModel):
+    category: Category
+    quoted_excerpt: str = Field(..., description="Exact passage of the student text")
+    excerpt_start: int | None = Field(None, description="Character offset in the submitted text")
+    excerpt_end: int | None = None
+    excerpt_found: bool = Field(..., description="False if the quote could not be matched to the text")
+    question: str
+    expected_cues: str
+    warning_signs: str
+
+
+class VerificationOut(BaseModel):
+    language: Literal["fr", "en"]
+    fairness_note: str
+    questions: list[VerificationQuestion] = Field(..., min_length=4, max_length=4)
+    grade_level: GradeLevel
+    word_count: int
+    provider: str
+    model: str
+    data_left_machine: bool = Field(..., description="True if a cloud LLM processed the text")
+    warnings: list[str]

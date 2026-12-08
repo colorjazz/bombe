@@ -22,3 +22,13 @@ models_dir: models_cache
 
 # Aucune requête réseau vers Hugging Face une fois les modèles téléchargés
 offline: true
+
+# Générateur de questions de vérification orale (carte « 2 minutes »).
+# Par défaut, modèle LOCAL via Ollama : le texte de l'élève ne quitte pas la machine.
+# anthropic / gemini envoient le texte à un service externe : à activer en connaissance
+# de cause (variables d'environnement LLM_PROVIDER, LLM_MODEL, clés d'API).
+llm:
+  provider: ollama
+  model: ""                 # vide = modèle par défaut du fournisseur
+  ollama_url: "http://127.0.0.1:11434"
+  timeout_s: 300

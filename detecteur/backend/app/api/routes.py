@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
 from .. import __version__
@@ -9,7 +9,12 @@ from ..core.settings import genre_profiles
 from ..jurors.registry import jurors
 from ..preprocessing.extract import ExtractionError, extract
 from ..services import analyzer
-from .schemas import AnalyzeIn, AnalyzeOut, CleanOut, ExtractOut, HealthOut, JurorInfo, TextIn
+from ..core.segmentation import word_count
+from ..llm.base import LLMError, LLMProvider
+from ..llm.registry import get_provider
+from ..verification.service import GenerationFailed, generate_card
+from .schemas import (AnalyzeIn, AnalyzeOut, CleanOut, ExtractOut, HealthOut, JurorInfo, TextIn,
+                      VerificationIn, VerificationOut)
 
 router = APIRouter(prefix="/api")
 
@@ -59,3 +64,42 @@ async def clean(payload: TextIn):
 @router.post("/analyze", response_model=AnalyzeOut)
 async def analyze(payload: AnalyzeIn):
     return await run_in_threadpool(analyzer.analyze, payload)
+
+
+MIN_WORDS_CARD, MAX_WORDS_CARD = 60, 6000
+MAX_FLAGGED_CHARS = 4000
+
+
+def llm_provider() -> LLMProvider:
+    try:
+        return get_provider()
+    except LLMError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/verification-questions", response_model=VerificationOut)
+async def verification_questions(payload: VerificationIn, provider: LLMProvider = Depends(llm_provider)):
+    n = word_count(payload.text)
+    if n < MIN_WORDS_CARD:
+        raise HTTPException(422, f"The text is too short to build a verification card ({n} words, minimum {MIN_WORDS_CARD}).")
+    if n > MAX_WORDS_CARD:
+        raise HTTPException(422, f"The text is too long ({n} words, maximum {MAX_WORDS_CARD}). Submit one section at a time.")
+    flagged = [p.strip() for p in (payload.flagged_paragraphs or []) if p.strip()]
+    if any(len(p) > MAX_FLAGGED_CHARS for p in flagged):
+        raise HTTPException(422, f"Each flagged paragraph must be under {MAX_FLAGGED_CHARS} characters.")
+    try:
+        return await generate_card(provider, payload.text, payload.grade_level, flagged or None, payload.language)
+    except LLMError as exc:
+        raise HTTPException(503, str(exc), headers={"Retry-After": "30"} if exc.retryable else None) from exc
+    except GenerationFailed as exc:
+        raise HTTPException(502, f"The model did not produce a valid card after retrying: {exc}") from exc
+
+
+@router.get("/llm")
+def llm_info():
+    """Which LLM generates verification cards, and whether text leaves this machine."""
+    try:
+        info = get_provider().info
+    except LLMError as exc:
+        return {"available": False, "provider": None, "model": None, "local": None, "detail": str(exc)}
+    return {"available": True, "provider": info.name, "model": info.model, "local": info.local, "detail": ""}
