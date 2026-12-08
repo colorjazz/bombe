@@ -1,0 +1,21 @@
+# Profil matériel : auto | light | standard | full
+#   auto     : choisi selon la RAM disponible et la présence d'un GPU (recommandé)
+#   light    : ~4 Go  (stylométrie, Fast-DetectGPT 0.5B, classifieurs int8)
+#   standard : ~8 Go  (+ Binoculars paire 0.5B)
+#   full     : 16 Go ou GPU >= 8 Go (+ Binoculars paire 1.5B)
+hardware_profile: auto
+
+# Device : auto | cpu | cuda | mps
+device: auto
+
+# Garde-fou : en dessous, aucun verdict n'est rendu
+min_words: 80
+
+# Juré externe sloptotal (conteneur Docker local, jamais d'URL distante)
+sloptotal:
+  enabled: false
+  url: "http://127.0.0.1:8001"
+  timeout_s: 30
+
+# Aucune requête réseau vers Hugging Face une fois les modèles téléchargés
+offline: true

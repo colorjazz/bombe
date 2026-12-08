@@ -1,0 +1,18 @@
+# Bandes de verdict (score agrégé 0-100, percentile humain calibré).
+# Les décalages Académique / L2 sont des valeurs de départ : ils seront
+# réajustés sur données lors de la calibration (scripts/build_calibration.py).
+profiles:
+  general:
+    label: { fr: "Général", en: "General" }
+    bands: { uncertain: 45, likely_ai: 55, high_ai: 80 }
+    weight_multipliers: {}
+  academic:
+    label: { fr: "Académique", en: "Academic" }
+    bands: { uncertain: 50, likely_ai: 60, high_ai: 85 }
+    weight_multipliers: { stylometry: 0.7 }
+  l2:
+    label: { fr: "Langue seconde (L2)", en: "Second language (L2)" }
+    bands: { uncertain: 55, likely_ai: 65, high_ai: 90 }
+    # Les textes L2 ont une perplexité naturellement basse : on réduit le poids
+    # des moteurs qui y sont sensibles.
+    weight_multipliers: { stylometry: 0.5, fast_detectgpt: 0.7, binoculars: 0.8 }
