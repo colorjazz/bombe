@@ -29,6 +29,9 @@ try { fiche = localStorage.getItem('ce.fiche') === '1'; ficheMode = localStorage
 // À chaque visite, le mode guidé redemande la tâche.
 // on : mode guidé ; sinon autonome, avec son affichage simple ou avancé (« ce.ui »).
 const guide = { task: null, step: 'tache', per: '1', on: true };
+// Mode autonome : trois étapes (par défaut) ou l'ancienne présentation, tout sur une page (« ce.pres »).
+const steps = { step: 1, more: false, classic: false };
+try { steps.classic = localStorage.getItem('ce.pres') === 'classique'; } catch { /* ignoré */ }
 try {
   guide.per = localStorage.getItem('ce.guidePer') || '1';
   const m = localStorage.getItem('ce.mode');
@@ -668,9 +671,10 @@ function renderSummary() {
   const needGrid = byGrid() && !state.grid; // avec une grille : la grille lue fixe le total
   const needYear = state.kind === 'lang' && isPda() && !$('pda-year').value;
   const needTotal = state.kind === 'content' && !simple && !needGrid && !(Number($('total').value) > 0);
-  run.disabled = state.running || state.detecting || !n || !grouped || tooLong || !enough || !gridOk || needTotal || needGrid || needYear || state.reading
+  run.disabled = state.noLevel || state.running || state.detecting || !n || !grouped || tooLong || !enough || !gridOk || needTotal || needGrid || needYear || state.reading
     || (state.kind === 'content' && !simple && !(Number($('per-student').value) >= 1));
-  run.textContent = state.running ? (state.kind === 'lang' ? 'Analyse en cours…' : 'Correction en cours…')
+  run.textContent = state.noLevel && !state.running ? L('Choisissez d’abord votre niveau (en haut)', 'First choose your level (at the top)')
+    : state.running ? (state.kind === 'lang' ? 'Analyse en cours…' : 'Correction en cours…')
     : state.detecting ? 'Analyse des copies en cours…'
     : n && state.reading ? 'Lecture de la grille…'
     : n && needGrid ? 'Ajoutez votre grille (section 1)'
@@ -706,6 +710,7 @@ function renderSummary() {
   $('print-all').disabled = state.running || !state.results.some((r) => tabOf(r) === curTab());
   renderCalib();
   gUpdate();
+  stUpdate();
 }
 
 // Résultats d'un autre onglet : ils n'apparaissent que dans leur onglet. Sans cet encadré, l'enseignante qui change
@@ -1341,6 +1346,7 @@ function renderResults() {
   $('empty').hidden = !!mine.length || orth; // orthopédagogie : l'accueil du tableau de bord en tient lieu
   document.body.classList.toggle('has-results', !!mine.length); // résultats plus larges sur ordinateur
   $('cards').replaceChildren(...shown.map((r) => (r.kind === 'fichev' ? ficheCard(r) : r.kind === 'lang' ? langCard(r) : card(r))));
+  stSplit();
   renderDash();
   renderStats();
   renderSummary();
@@ -1401,6 +1407,7 @@ function cardShell(r, cells, body) {
   const setOpen = (on) => { body.hidden = !on; el.classList.toggle('open', on); el.querySelector('.chev').textContent = tr(on ? 'Fermer ▴' : 'Voir ▾'); };
   const head = h('div', { class: 'card-head', onclick: (e) => {
     if (e.target.closest('input, textarea, select, button:not(.chev)')) return;
+    if ($('app').classList.contains('split')) { state.open = new Set([r.id]); renderResults(); return; } // deux colonnes : la copie s'affiche à droite
     if (state.open.has(r.id)) state.open.delete(r.id); else state.open.add(r.id);
     setOpen(state.open.has(r.id));
   } },
@@ -1410,6 +1417,9 @@ function cardShell(r, cells, body) {
       oninput: (e) => { r.group = e.target.value; state.exported = false; } }),
     ...cells,
     h('button', { class: 'icon-btn chev', type: 'button', textContent: 'Voir ▾', 'aria-label': 'Détails' }));
+  if (stepsOn()) body.append(h('div', { class: 'st-verify' }, h('button', { type: 'button', class: `btn small${r.checked ? ' done' : ''}`,
+    textContent: r.checked ? L('✓ Vérifiée', '✓ Checked') : L('Marquer comme vérifiée', 'Mark as checked'), onclick: () => stCheck(r) })));
+  el.classList.toggle('checked', !!r.checked);
   el.append(head, body);
   setOpen(state.open.has(r.id));
   return el;
@@ -3983,11 +3993,145 @@ function setGuided(on, adv) {
   window.scrollTo({ top: 0 });
 }
 // « Modifier les réglages » : les réglages fins sont en mode autonome, affichage avancé.
-function toAdvanced() { if (guide.on) setGuided(false, true); else setUiMode(true); }
+function toAdvanced() {
+  if (guide.on) { steps.more = true; setGuided(false, true); }
+  else if (stepsOn()) { steps.more = true; setUiMode(true); }
+  else setUiMode(true);
+}
 $('mode-guide').addEventListener('click', () => { if (!guide.on) setGuided(true); });
 $('mode-auto').addEventListener('click', () => { if (guide.on) setGuided(false); });
 $('g-tasks').addEventListener('click', () => gSet('tache'));
 $('rubric').addEventListener('input', () => gUpdate());
+
+// ---------- Mode autonome en trois étapes ----------
+// Une section à la fois : 1. l'évaluation (ou les élèves, en langue), 2. les copies, 3. les résultats. La barre du haut
+// montre où on en est ; on clique pour revenir. Les réglages fins sont repliés (« Plus d'options »). Pas d'écran
+// d'attente : « Corriger » ouvre les résultats, les copies arrivent une à une. « Ancienne présentation » remet tout sur
+// une page, avec Simple / Avancé. L'orthopédagogie garde son tableau de bord.
+function stepsOn() { return !guide.on && !steps.classic && !(ortho && state.kind === 'lang'); }
+// Affichage simple ou avancé selon le mode : guidé, toujours simple ; trois étapes : l'essentiel (la langue a son
+// affichage simple), « Plus d'options » ouvre le reste ; ancienne présentation : le choix de l'enseignant.
+function uiFor(adv) {
+  if (guide.on) return false;
+  if (stepsOn()) return state.kind === 'content' || steps.more;
+  return adv;
+}
+let stHome = null; // place d'origine de la barre de progression (section 2)
+const stEls = { nav1: h('div', { class: 'st-nav' }), nav2: h('div', { class: 'st-nav' }), res: h('div', { class: 'st-res' }) };
+function stGo(n) {
+  if (n === 3 && !state.results.some((r) => tabOf(r) === curTab()) && !state.running) { banner('info', L('Lancez d’abord la correction (étape 2).', 'Start the grading first (step 2).')); return; }
+  steps.step = n;
+  stBuild();
+  window.scrollTo({ top: 0 });
+}
+function stMissing() {
+  if (state.noLevel) return L('Choisissez d’abord votre niveau, en haut de la page.', 'First choose your level, at the top of the page.');
+  if (state.kind === 'content') {
+    if (byGrid()) { if (state.reading) return L('Lecture de la grille…', 'Reading the rubric…'); if (!state.grid) return L('Ajoutez votre grille (ou tapez-la, puis « Lire la grille »).', 'Add your rubric (or type it, then read it).'); }
+    else if (!(Number($('total').value) > 0)) return L('Indiquez le total des points.', 'Enter the total points.');
+    if (!(Number($('per-student').value) >= 1)) return L('Indiquez le nombre de pages par élève.', 'Enter the number of pages per student.');
+  } else if (isPda() && !$('pda-year').value) return L('Choisissez l’année de vos élèves.', 'Choose your students’ grade.');
+  return '';
+}
+function stBuild() {
+  const app = $('app'), on = stepsOn();
+  app.classList.toggle('steps', on);
+  app.classList.toggle('more', on && steps.more);
+  app.dataset.sstep = on ? String(steps.step) : '';
+  $('steps-bar').hidden = !on;
+  $('pres-toggle').hidden = guide.on;
+  $('pres-toggle').textContent = steps.classic ? L('Nouvelle présentation (3 étapes)', 'New layout (3 steps)') : L('Ancienne présentation', 'Previous layout');
+  if (!gBannerHome) gBannerHome = { parent: $('banner').parentElement, next: $('banner').nextSibling };
+  if (!stHome) stHome = { parent: $('progress').parentElement, next: $('progress').nextSibling };
+  if (!on) {
+    Object.values(stEls).forEach((el) => el.remove());
+    if ($('progress').parentElement !== stHome.parent) stHome.parent.insertBefore($('progress'), stHome.next);
+    if (!app.classList.contains('g-wiz') && $('banner').parentElement !== gBannerHome.parent) gBannerHome.parent.insertBefore($('banner'), gBannerHome.next);
+    stSplit();
+    return;
+  }
+  const sec = app.querySelector(`.s${steps.step}`);
+  // Messages de l'appli : dans la section affichée, sous son titre ; la progression de la correction, aux résultats.
+  sec.querySelector(':scope > .band').after($('banner'));
+  if (steps.step === 3) { sec.querySelector(':scope > .band').after($('progress')); $('progress').after(stEls.res); }
+  else if ($('progress').parentElement !== stHome.parent) stHome.parent.insertBefore($('progress'), stHome.next);
+  app.querySelector('.s1').append(stEls.nav1);
+  app.querySelector('.s2').append(stEls.nav2);
+  if (steps.step !== 3) stEls.res.remove();
+  $('adv-note').hidden = steps.more || state.kind !== 'content' || advControls().every(isDefault);
+  stUpdate();
+  stSplit();
+}
+// Mise à jour légère (appelée par renderSummary) : barre des étapes, boutons, passage aux résultats.
+function stUpdate() {
+  if (!stepsOn() || !$('app').classList.contains('steps')) return;
+  if (state.running && steps.step === 2) { stGo(3); return; } // « Corriger » : les résultats s'ouvrent tout de suite
+  const mine = state.results.filter((r) => tabOf(r) === curTab());
+  const fv = ficheVerify(), fp = ficheOn() && !fv;
+  const t1 = state.kind === 'content' ? L('Votre évaluation', 'Your assessment') : fiche ? L('La fiche', 'The sheet') : L('Vos élèves', 'Your students');
+  const t2 = fv ? L('Les fiches remplies', 'Completed sheets') : state.kind === 'lang' ? L('Les textes', 'The texts') : L('Les copies', 'The papers');
+  $('st-t1').textContent = t1; $('st-t2').textContent = t2; $('st-t3').textContent = fp ? L('Les fiches', 'The sheets') : L('Résultats', 'Results');
+  const miss = stMissing();
+  const done = { 1: !miss, 2: state.pages.length > 0 || mine.length > 0, 3: false };
+  document.querySelectorAll('#steps-bar [data-step]').forEach((b) => {
+    const i = Number(b.dataset.step);
+    b.classList.toggle('now', i === steps.step);
+    b.classList.toggle('done', i !== steps.step && done[i] && i < 3);
+    b.classList.toggle('locked', i === 3 && !mine.length && !state.running);
+    b.querySelector('.c').textContent = i !== steps.step && done[i] && i < 3 ? '✓' : String(i);
+  });
+  document.querySelectorAll('#steps-bar .ln').forEach((l, k) => l.classList.toggle('done', steps.step > k + 1));
+  const prog = $('progress-count').textContent;
+  $('st-live').textContent = state.running && prog ? ` · ${prog}` : '';
+  const btn = (text, cls, onclick, disabled = false) => h('button', { type: 'button', class: `btn ${cls}`, textContent: text, disabled, onclick });
+  const more = btn(steps.more ? L('Moins d’options ▴', 'Fewer options ▴') : L('Plus d’options ▾', 'More options ▾'), 'ghost small st-more', () => { steps.more = !steps.more; setUiMode(true); });
+  stEls.nav1.replaceChildren(more, btn(L(`Suivant : ${t2.toLowerCase()}`, `Next: ${t2.toLowerCase()}`), 'primary', () => stGo(2), !!miss),
+    miss ? h('p', { class: 'st-why', textContent: miss }) : '');
+  stEls.nav2.replaceChildren(btn(L('Retour', 'Back'), 'ghost', () => stGo(1)), more.cloneNode(true));
+  stEls.nav2.lastChild.onclick = more.onclick;
+  const checked = mine.filter((r) => r.checked).length;
+  stEls.res.replaceChildren(h('span', { class: 'st-count', textContent: mine.length ? L(`${checked} / ${mine.length} vérifiée${checked > 1 ? 's' : ''}`, `${checked} / ${mine.length} checked`) : '' }),
+    btn(fv ? L('Ajouter des fiches', 'Add sheets') : state.kind === 'lang' ? L('Ajouter des textes', 'Add texts') : L('Ajouter des copies', 'Add papers'), 'small', () => stGo(2), state.running));
+}
+// Résultats en deux colonnes (ordinateur) : la liste à gauche, la copie choisie à droite.
+function stSplit() {
+  const pane = $('st-pane'), app = $('app');
+  const on = stepsOn() && steps.step === 3 && matchMedia('(min-width: 1100px)').matches;
+  const cards = on ? [...$('cards').querySelectorAll(':scope > .card')] : [];
+  app.classList.toggle('split', on && cards.length > 0);
+  if (!on || !cards.length) { pane.hidden = true; pane.replaceChildren(); return; }
+  let sel = cards.find((c) => state.open.has(c.dataset.id));
+  if (!sel) { sel = cards[0]; state.open = new Set([sel.dataset.id]); }
+  cards.forEach((c) => c.classList.toggle('sel', c === sel));
+  const body = sel.querySelector(':scope > .card-body');
+  if (body) { body.hidden = false; pane.replaceChildren(body); }
+  pane.hidden = false;
+}
+// « Marquer comme vérifiée » : la copie suivante non vérifiée s'ouvre.
+function stCheck(r) {
+  r.checked = !r.checked;
+  if (r.checked) {
+    const list = shownResults(), i = list.indexOf(r);
+    const next = list.slice(i + 1).find((x) => !x.checked) || list.find((x) => !x.checked && x !== r);
+    if (next) state.open = new Set([next.id]);
+  }
+  renderResults();
+}
+// Niveau pas encore choisi (première visite) : avertissement, et la barre des niveaux est mise en évidence.
+function levelWarn() {
+  $('lvl-warn').hidden = !state.noLevel;
+  document.querySelector('.levelbar')?.classList.toggle('need', !!state.noLevel);
+}
+document.querySelectorAll('#steps-bar [data-step]').forEach((b) => b.addEventListener('click', () => stGo(Number(b.dataset.step))));
+$('pres-toggle').addEventListener('click', () => {
+  steps.classic = !steps.classic;
+  try { localStorage.setItem('ce.pres', steps.classic ? 'classique' : 'etapes'); } catch { /* ignoré */ }
+  let sub = null;
+  try { sub = localStorage.getItem('ce.ui'); } catch { /* ignoré */ }
+  setUiMode(steps.classic ? sub === 'adv' : true);
+  window.scrollTo({ top: 0 });
+});
+addEventListener('resize', () => { if (stepsOn() && steps.step === 3) renderResults(); });
 
 function advControls() { return [...document.querySelectorAll('.adv input, .adv select')].filter((el) => !['pda-year', 'pda-step', 'exam'].includes(el.id) && !el.closest('#pda-list')); } // notions : leur défaut dépend de l'année
 function isDefault(el) { return (el.id === 'out-lang' ? el.value === lang
@@ -3995,6 +4139,7 @@ function isDefault(el) { return (el.id === 'out-lang' ? el.value === lang
   : el.tagName === 'SELECT' ? el.value === ([...el.options].find((o) => o.defaultSelected) || el.options[0])?.value
   : el.value === el.defaultValue); }
 function setUiMode(adv) {
+  adv = uiFor(adv);
   $('app').classList.toggle('ui-simple', !adv);
   $('app').dataset.kind = state.kind;
   const simple = !adv && state.kind === 'content';
@@ -4006,10 +4151,11 @@ function setUiMode(adv) {
   $('ui-simple').setAttribute('aria-pressed', String(!adv));
   $('ui-adv').setAttribute('aria-pressed', String(adv));
   $('adv-note').hidden = adv || advControls().every(isDefault);
-  if (!guide.on) { try { localStorage.setItem('ce.ui', adv ? 'adv' : 'simple'); } catch { /* ignoré */ } }
+  if (!guide.on && steps.classic) { try { localStorage.setItem('ce.ui', adv ? 'adv' : 'simple'); } catch { /* ignoré */ } }
   baseGrouping();
   renderPages(); // le mode simple cache les pages et la section 1 de la correction des copies
   gBuild();
+  stBuild();
 }
 function uiAdv() { return !$('app').classList.contains('ui-simple'); } // déclarée (hissée) : appelée avant cette ligne au démarrage
 $('ui-simple').addEventListener('click', () => setUiMode(false));
@@ -4034,7 +4180,9 @@ try { if (localStorage.getItem('ce.kind') === 'lang') setKind(ortho ? 'ortho' : 
 // Il règle le niveau de la correction de la langue ; au primaire, l'appli s'ouvre sur la correction de la langue.
 function setNiveau(n, fromChoice) {
   if (!['primaire', 'secondaire', 'cegep'].includes(n)) return;
+  state.noLevel = false;
   try { localStorage.setItem('ce.niveau', n); } catch { /* ignoré */ }
+  levelWarn();
   document.querySelectorAll('.lvl-seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.niveau === n)));
   $('lang-level').value = n;
   if (ortho && !orthoAvailable()) setKind('lang'); // pas d'orthopédagogie au cégep (la Progression ne s'y applique pas)
@@ -4070,7 +4218,8 @@ $('ortho-focus').addEventListener('input', () => { try { localStorage.setItem('c
   // Lien de l'orthopédagogie (/orthopedagogie → app.html?niveau=ortho) : l'onglet Orthopédagogie, au niveau déjà connu.
   if (asked === 'ortho') { setNiveau(['primaire', 'secondaire'].includes(known) ? known : 'secondaire', false); guide.task = 'ortho'; guide.step = 'libre'; setKind('ortho'); } // en mode guidé aussi : la tâche est déjà choisie
   else if (asked) setNiveau(asked, true);
-  else setNiveau(known || $('lang-level').value, false);
+  else if (known) setNiveau(known, false);
+  else { state.noLevel = true; levelWarn(); renderOrtho(); renderPda(); renderSummary(); } // première visite : aucun niveau choisi d'avance
   gAskLevel = !asked && !known; // nouvel utilisateur arrivé sans passer par l'accueil : le niveau est demandé
   if (asked) { const q = new URLSearchParams(location.search); q.delete('niveau'); history.replaceState(null, '', location.pathname + (q.size ? `?${q}` : '') + location.hash); } // la clé (?key=) reste
 }

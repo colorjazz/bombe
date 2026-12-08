@@ -94,14 +94,22 @@
       <span>Vous enseignez au :</span>
       <div class="lvl-seg"><button type="button" data-niveau="primaire">Primaire</button><button type="button" data-niveau="secondaire">Secondaire</button><button type="button" data-niveau="cegep">Cégep</button></div>
     </div>
+    <p id="lvl-warn" class="lvl-warn" role="alert" hidden><b>Choisissez d’abord votre niveau</b> (Primaire, Secondaire ou Cégep), juste au-dessus : les exemples, les barèmes et les options s’y adaptent.</p>
     <!-- Guidé : une question par écran (tâche, puis étapes) ; Autonome : toute la page, avec les réglages avancés. -->
     <div class="guide-bar">
       <button id="g-tasks" class="btn ghost small" type="button" hidden>Toutes les tâches</button>
       <div class="seg mode-seg" role="group" aria-label="Façon de travailler">
         <button id="mode-guide" type="button" aria-pressed="true">Guidé</button><button id="mode-auto" type="button" aria-pressed="false">Autonome</button>
       </div>
+      <button id="pres-toggle" class="linklike small" type="button" hidden>Ancienne présentation</button>
     </div>
     <section id="guide" class="panel guide" hidden></section>
+    <!-- Mode autonome en trois étapes : une section à la fois ; « Ancienne présentation » remet tout sur une page. -->
+    <nav id="steps-bar" class="steps-bar" aria-label="Étapes" hidden><ol>
+      <li><button type="button" data-step="1"><span class="c">1</span><span class="t" id="st-t1">Votre évaluation</span></button></li><li class="ln"></li>
+      <li><button type="button" data-step="2"><span class="c">2</span><span class="t" id="st-t2">Les copies</span></button></li><li class="ln"></li>
+      <li><button type="button" data-step="3"><span class="c">3</span><span class="t" id="st-t3">Résultats</span><span class="live" id="st-live"></span></button></li>
+    </ol></nav>
     <div class="kindbar">
       <div class="kind" role="tablist" data-active="content">
         <span class="kind-pill" aria-hidden="true"></span>
@@ -372,6 +380,7 @@
       <p id="adjust" class="small adjust" hidden></p>
       <h3 id="ortho-students" class="ortho-students" hidden>Élèves</h3>
       <div id="cards" class="cards"></div>
+      <div id="st-pane" class="st-pane" hidden></div>
       <p id="res-foot-ortho" class="muted small res-foot" hidden>Profils provisoires : relisez les erreurs avant d’établir un profil. Aucun texte ni profil n’est conservé : téléchargez les profils (Word) avant de fermer la page.</p>
       <p id="res-foot-main" class="muted small res-foot">Les notes sont des propositions : vérifiez-les. Tout est modifiable.<br>
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> Aucune copie ni note n'est conservée : téléchargez les notes avant de fermer la page.</p>
