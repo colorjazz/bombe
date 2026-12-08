@@ -1406,8 +1406,9 @@ function cardShell(r, cells, body) {
   // Le libellé change (et ne pivote pas : « Voir » à l'envers était illisible).
   const setOpen = (on) => { body.hidden = !on; el.classList.toggle('open', on); el.querySelector('.chev').textContent = tr(on ? 'Fermer ▴' : 'Voir ▾'); };
   const head = h('div', { class: 'card-head', onclick: (e) => {
+    // Deux colonnes : un clic n'importe où sur la ligne choisit la copie (elle s'affiche à droite).
+    if ($('app').classList.contains('st-split')) { if (!(state.open.size === 1 && state.open.has(r.id))) { state.open = new Set([r.id]); renderResults(); } return; }
     if (e.target.closest('input, textarea, select, button:not(.chev)')) return;
-    if ($('app').classList.contains('split')) { state.open = new Set([r.id]); renderResults(); return; } // deux colonnes : la copie s'affiche à droite
     if (state.open.has(r.id)) state.open.delete(r.id); else state.open.add(r.id);
     setOpen(state.open.has(r.id));
   } },
@@ -3085,7 +3086,7 @@ function setKind(kind) {
   if (kind === 'fiche' && !ficheAvailable()) kind = 'lang';
   const before = ortho ? 'ortho' : fiche ? 'fiche' : state.kind;
   const tab = kind;
-  if (before !== tab) { banner(); $('done-msg').hidden = $('adjust').hidden = true; } // « 4 copies analysées » parlait de l'autre onglet
+  if (before !== tab) { banner(); $('done-msg').hidden = $('adjust').hidden = true; steps.step = 1; } // « 4 copies analysées » parlait de l'autre onglet
   ortho = tab === 'ortho';
   fiche = tab === 'fiche';
   kind = ortho || fiche ? 'lang' : tab;
@@ -4016,7 +4017,7 @@ function uiFor(adv) {
   if (stepsOn()) return state.kind === 'content' || steps.more;
   return adv;
 }
-let stHome = null; // place d'origine de la barre de progression (section 2)
+let stHome = null; // place d'origine de la barre de progression et de l'encadré « ailleurs » (section 2)
 const stEls = { nav1: h('div', { class: 'st-nav' }), nav2: h('div', { class: 'st-nav' }), res: h('div', { class: 'st-res' }) };
 function stGo(n) {
   if (n === 3 && !state.results.some((r) => tabOf(r) === curTab()) && !state.running) { banner('info', L('Lancez d’abord la correction (étape 2).', 'Start the grading first (step 2).')); return; }
@@ -4042,10 +4043,11 @@ function stBuild() {
   $('pres-toggle').hidden = guide.on;
   $('pres-toggle').textContent = steps.classic ? L('Nouvelle présentation (3 étapes)', 'New layout (3 steps)') : L('Ancienne présentation', 'Previous layout');
   if (!gBannerHome) gBannerHome = { parent: $('banner').parentElement, next: $('banner').nextSibling };
-  if (!stHome) stHome = { parent: $('progress').parentElement, next: $('progress').nextSibling };
+  if (!stHome) stHome = { parent: $('progress').parentElement, next: $('progress').nextSibling, elsewhere: [$('elsewhere').parentElement, $('elsewhere').nextSibling] };
   if (!on) {
     Object.values(stEls).forEach((el) => el.remove());
     if ($('progress').parentElement !== stHome.parent) stHome.parent.insertBefore($('progress'), stHome.next);
+    if ($('elsewhere').parentElement !== stHome.elsewhere[0]) stHome.elsewhere[0].insertBefore($('elsewhere'), stHome.elsewhere[1]);
     if (!app.classList.contains('g-wiz') && $('banner').parentElement !== gBannerHome.parent) gBannerHome.parent.insertBefore($('banner'), gBannerHome.next);
     stSplit();
     return;
@@ -4053,6 +4055,7 @@ function stBuild() {
   const sec = app.querySelector(`.s${steps.step}`);
   // Messages de l'appli : dans la section affichée, sous son titre ; la progression de la correction, aux résultats.
   sec.querySelector(':scope > .band').after($('banner'));
+  $('banner').after($('elsewhere')); // résultats d'un autre onglet : visible à chaque étape
   if (steps.step === 3) { sec.querySelector(':scope > .band').after($('progress')); $('progress').after(stEls.res); }
   else if ($('progress').parentElement !== stHome.parent) stHome.parent.insertBefore($('progress'), stHome.next);
   app.querySelector('.s1').append(stEls.nav1);
@@ -4090,7 +4093,7 @@ function stUpdate() {
   stEls.nav2.replaceChildren(btn(L('Retour', 'Back'), 'ghost', () => stGo(1)), more.cloneNode(true));
   stEls.nav2.lastChild.onclick = more.onclick;
   const checked = mine.filter((r) => r.checked).length;
-  stEls.res.replaceChildren(h('span', { class: 'st-count', textContent: mine.length ? L(`${checked} / ${mine.length} vérifiée${checked > 1 ? 's' : ''}`, `${checked} / ${mine.length} checked`) : '' }),
+  stEls.res.replaceChildren(h('span', { class: 'st-count', textContent: mine.length ? L(`${checked} / ${mine.length} vérifiée${mine.length > 1 ? 's' : ''}`, `${checked} / ${mine.length} checked`) : '' }),
     btn(fv ? L('Ajouter des fiches', 'Add sheets') : state.kind === 'lang' ? L('Ajouter des textes', 'Add texts') : L('Ajouter des copies', 'Add papers'), 'small', () => stGo(2), state.running));
 }
 // Résultats en deux colonnes (ordinateur) : la liste à gauche, la copie choisie à droite.
@@ -4098,7 +4101,7 @@ function stSplit() {
   const pane = $('st-pane'), app = $('app');
   const on = stepsOn() && steps.step === 3 && matchMedia('(min-width: 1100px)').matches;
   const cards = on ? [...$('cards').querySelectorAll(':scope > .card')] : [];
-  app.classList.toggle('split', on && cards.length > 0);
+  app.classList.toggle('st-split', on && cards.length > 0); // « split » est déjà le bouton ✂ entre deux pages
   if (!on || !cards.length) { pane.hidden = true; pane.replaceChildren(); return; }
   let sel = cards.find((c) => state.open.has(c.dataset.id));
   if (!sel) { sel = cards[0]; state.open = new Set([sel.dataset.id]); }

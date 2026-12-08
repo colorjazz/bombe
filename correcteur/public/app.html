@@ -104,12 +104,6 @@
       <button id="pres-toggle" class="linklike small" type="button" hidden>Ancienne présentation</button>
     </div>
     <section id="guide" class="panel guide" hidden></section>
-    <!-- Mode autonome en trois étapes : une section à la fois ; « Ancienne présentation » remet tout sur une page. -->
-    <nav id="steps-bar" class="steps-bar" aria-label="Étapes" hidden><ol>
-      <li><button type="button" data-step="1"><span class="c">1</span><span class="t" id="st-t1">Votre évaluation</span></button></li><li class="ln"></li>
-      <li><button type="button" data-step="2"><span class="c">2</span><span class="t" id="st-t2">Les copies</span></button></li><li class="ln"></li>
-      <li><button type="button" data-step="3"><span class="c">3</span><span class="t" id="st-t3">Résultats</span><span class="live" id="st-live"></span></button></li>
-    </ol></nav>
     <div class="kindbar">
       <div class="kind" role="tablist" data-active="content">
         <span class="kind-pill" aria-hidden="true"></span>
@@ -131,6 +125,12 @@
         </button>
       </div>
     </div>
+    <!-- Mode autonome en trois étapes : une section à la fois ; « Ancienne présentation » remet tout sur une page. -->
+    <nav id="steps-bar" class="steps-bar" aria-label="Étapes" hidden><ol>
+      <li><button type="button" data-step="1"><span class="c">1</span><span class="t" id="st-t1">Votre évaluation</span></button></li><li class="ln"></li>
+      <li><button type="button" data-step="2"><span class="c">2</span><span class="t" id="st-t2">Les copies</span></button></li><li class="ln"></li>
+      <li><button type="button" data-step="3"><span class="c">3</span><span class="t" id="st-t3">Résultats</span><span class="live" id="st-live"></span></button></li>
+    </ol></nav>
     <!-- Orthopédagogie : deux colonnes (ajout et réglages à gauche, tableau de bord et élèves à droite) ; sur téléphone,
          une seule colonne dans l'ordre de la tâche. Les sections y sont déplacées par l'appli (renderOrtho). -->
     <div id="ortho-cols" class="ortho-cols" hidden>
