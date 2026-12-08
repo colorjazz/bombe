@@ -88,6 +88,8 @@ class JurorOut(BaseModel):
     weight: float
     explanation: str
     elapsed_ms: int
+    calibration: str = Field(..., description="corpus:<fichier> | provisional | none")
+    details: dict = Field(default_factory=dict)
 
 
 class AnalyzeOut(BaseModel):

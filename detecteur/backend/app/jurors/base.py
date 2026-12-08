@@ -37,6 +37,8 @@ class JurorVote:
     explanation: str = ""
     segments: list[SegmentScore] = field(default_factory=list)
     elapsed_ms: int = 0
+    calibration: str = "none"         # "corpus:<fichier>" | "provisional" | "none"
+    details: dict = field(default_factory=dict)   # indicateurs bruts affichés par l'interface
 
 
 class Juror(ABC):

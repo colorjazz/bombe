@@ -14,7 +14,7 @@ calibré, son poids et son explication.
 |---|---|---|
 | 1 | Socle FastAPI, détection du matériel, contrat JSON, registre des jurés | fait |
 | 2 | Pré-vérification forensique + nettoyeur PDF + extraction .txt/.docx/.pdf | fait |
-| 3 | Jurés stylométrie et Fast-DetectGPT, calibration | à venir |
+| 3 | Jurés stylométrie et Fast-DetectGPT, outil de calibration | fait (calibration provisoire, corpus à fournir) |
 | 4 | Binoculars, classifieurs supervisés, juré sloptotal | à venir |
 | 5 | Frontend React + Vite + TypeScript + Tailwind v4 | à venir |
 | 6 | Corpus FR + fine-tuning mDeBERTa ; ImBD (textes retouchés) | à venir |
@@ -30,6 +30,20 @@ source .venv/bin/activate          # Windows : .venv\Scripts\activate
 pip install -e ".[dev]"
 ```
 
+Moteurs neuronaux (PyTorch + Transformers). Sur un ordinateur sans carte NVIDIA,
+la version « CPU » de PyTorch est bien plus légère (~200 Mo au lieu de ~3 Go) :
+
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -e ".[ml]"
+```
+
+Téléchargement unique des modèles (~1 Go), ensuite tout fonctionne hors ligne :
+
+```bash
+python -m scripts.download_models
+```
+
 Lancement (écoute sur la machine locale uniquement) :
 
 ```bash
@@ -43,6 +57,42 @@ Tests :
 ```bash
 pytest
 ```
+
+## Jurés
+
+| Juré | Méthode | Langues | Poids | Coût |
+|---|---|---|---|---|
+| Stylométrie | régularité des phrases, tournures et connecteurs typiques des IA, uniformité des paragraphes | FR/EN | 0,7 | instantané |
+| Fast-DetectGPT | courbure de probabilité conditionnelle (Bao et al., ICLR 2024) avec `Qwen/Qwen2.5-0.5B` | FR/EN | 1,5 | ~1 s / 200 mots sur CPU |
+
+Le poids de chaque juré est ajusté par le profil de genre (le profil L2 réduit
+notamment la stylométrie et Fast-DetectGPT, sensibles à l'écriture en langue
+seconde).
+
+Fast-DetectGPT a un angle mort connu : un texte généré avec une « température »
+élevée (échantillonnage très aléatoire) lui paraît humain. Les jurés suivants
+(Binoculars, classifieurs supervisés) servent aussi à couvrir ce cas.
+
+## Calibration
+
+Un score calibré de 74 signifie : « plus typique d'une IA que 74 % des textes
+humains de référence de même langue et de même genre ». Il faut pour cela un
+corpus de textes humains :
+
+```bash
+python -m scripts.build_calibration --lang fr --genre academic \
+    --human corpus/fr/academique/humain/ --ai corpus/fr/academique/ia/ \
+    --corpus-name "Travaux d'étudiants 2015-2021"
+```
+
+- `--human` : au moins 200 textes de 150 mots ou plus, écrits **avant 2022** ;
+  un dossier de `.txt` ou un `.jsonl` (`{"text": ...}` par ligne) ;
+- `--ai` (facultatif) : textes générés sur les mêmes sujets. Le script affiche
+  alors l'AUROC et le taux de détection à 1 % et 5 % de faux positifs.
+
+Tant qu'aucun fichier de calibration n'existe pour une langue et un genre, le
+juré utilise une correspondance **provisoire** : le résultat le signale
+(`"calibration": "provisional"`) et la confiance reste plafonnée à « faible ».
 
 ## Matériel
 

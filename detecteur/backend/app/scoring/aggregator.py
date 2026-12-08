@@ -49,4 +49,7 @@ def aggregate(votes: list[JurorVote], genre: str, word_count: int, min_words: in
         confidence = "medium"
     else:
         confidence = "low"
+    # Tant qu'un juré n'est calibré que provisoirement, la confiance reste basse.
+    if any(v.calibration == "provisional" for v in ok):
+        confidence = "low"
     return Aggregate(score, verdict_for(score, genre), confidence, None if spread is None else round(spread, 1))

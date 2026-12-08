@@ -92,6 +92,9 @@ def analyze(payload) -> dict:
         votes.append(vote)
 
     agg = aggregate(votes, genre, n_words, min_words)
+    if any(v.status == "ok" and v.calibration == "provisional" for v in votes):
+        caveats.append("Calibration provisoire : au moins un juré n'a pas encore été étalonné sur un corpus "
+                       "de textes humains de cette langue et de ce genre. La confiance est plafonnée à « faible ».")
     if agg.verdict == "unavailable" and n_words >= min_words:
         caveats.append("Aucun juré n'a pu voter : vérifiez les moteurs installés (GET /api/jurors).")
 
@@ -109,7 +112,8 @@ def analyze(payload) -> dict:
         "jurors": [
             {"id": v.juror_id, "name": names.get(v.juror_id, v.juror_id), "status": v.status,
              "raw_score": v.raw_score, "calibrated": v.calibrated, "weight": v.weight,
-             "explanation": v.explanation, "elapsed_ms": v.elapsed_ms}
+             "explanation": v.explanation, "elapsed_ms": v.elapsed_ms,
+             "calibration": v.calibration, "details": v.details}
             for v in votes
         ],
         "heatmap": [asdict(s) for s in heatmap.merge(votes)] if agg.overall_score is not None else [],

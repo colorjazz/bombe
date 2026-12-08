@@ -17,5 +17,8 @@ sloptotal:
   url: "http://127.0.0.1:8001"
   timeout_s: 30
 
+# Dossier local des modèles (relatif au dossier backend/)
+models_dir: models_cache
+
 # Aucune requête réseau vers Hugging Face une fois les modèles téléchargés
 offline: true

@@ -72,8 +72,9 @@ def hardware() -> HardwareInfo:
 
     if device == "cuda":
         dtype = "float16"
-    elif device == "cpu" and torch is not None and profile != "full":
-        # bf16 divise la RAM par deux ; float32 reste plus rapide sur certains CPU anciens.
+    elif device == "cpu" and torch is not None and profile == "light":
+        # bf16 divise la RAM par deux, au prix d'un peu de précision et de vitesse
+        # sur les CPU sans instructions bf16 : réservé au profil léger.
         dtype = "bfloat16"
     else:
         dtype = "float32"

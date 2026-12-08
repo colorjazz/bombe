@@ -45,3 +45,18 @@ def load(juror_id: str, language: str, genre: str) -> Calibration | None:
             return Calibration(tuple(data["quantiles"]), data.get("higher_is_ai", True),
                                data.get("n", 0), path.name)
     return None
+
+
+def logistic(raw: float, mid: float, scale: float) -> float:
+    import math
+    return round(100.0 / (1.0 + math.exp(-(raw - mid) / scale)), 1)
+
+
+def calibrate(juror_id: str, language: str, genre: str, raw: float,
+              prior: tuple[float, float]) -> tuple[float, str]:
+    """Percentile humain si un fichier de calibration existe ; sinon correspondance
+    PROVISOIRE (logistique centrée sur `prior` = (milieu, échelle)), signalée comme telle."""
+    cal = load(juror_id, language, genre)
+    if cal is not None:
+        return cal.percentile(raw), f"corpus:{cal.source}"
+    return logistic(raw, *prior), "provisional"
