@@ -206,7 +206,7 @@
       <p id="keys-sum" class="muted small" style="margin:0"></p>
       <div class="tablewrap"><table><thead><tr>
         <th data-sort="created_at">Créée</th><th data-sort="type">Type</th><th>Clé</th><th>Pour qui / courriel</th>
-        <th data-sort="given" class="n">Données</th><th data-sort="used" class="n">Utilisées</th><th data-sort="left" class="n">Restantes</th><th data-sort="last_used">Dernière utilisation</th><th>Ma clé de test</th><th></th>
+        <th data-sort="given" class="n">Données</th><th data-sort="used" class="n">Utilisées</th><th data-sort="pct" class="n" title="Pages utilisées ÷ pages données">% utilisé</th><th data-sort="left" class="n">Restantes</th><th data-sort="last_used">Dernière utilisation</th><th>Ma clé de test</th><th></th>
       </tr></thead><tbody id="key-list"></tbody></table></div>
       <p class="muted small" style="margin:0">Les clés d'essai sont effacées après 90 jours (politique de confidentialité). « Dernière utilisation » : connue depuis l'ajout du journal d'utilisation.</p>
     </section>
@@ -532,17 +532,22 @@
     });
 
     let sortBy = 'created_at', sortDir = -1;
+    // Part des pages données qui ont servi (pour trier : une clé sans page donnée compte comme -1).
+    const pctOf = (x) => (x.given > 0 ? (100 * x.used) / x.given : -1);
+    const pctTxt = (u, g) => (g > 0 ? `${Math.round((100 * u) / g).toLocaleString('fr-CA')} %` : '—');
     function renderKeys() {
       const t = $('f-type').value, u = $('f-used').value, q = $('f-q').value.trim().toLowerCase();
       const rows = data.allKeys.filter((x) => (t === 'test' ? x.test : !t || x.type === t) && (!u || (u === '1') === (x.used > 0))
         && (!q || `${x.key} ${x.note || ''} ${x.email || ''}`.toLowerCase().includes(q)))
+        .map((x) => ({ ...x, pct: pctOf(x) }))
         .sort((a, b) => ((a[sortBy] ?? -1) > (b[sortBy] ?? -1) ? 1 : (a[sortBy] ?? -1) < (b[sortBy] ?? -1) ? -1 : 0) * sortDir);
-      $('keys-sum').textContent = `${nf(rows.length)} clé(s) · ${nf(rows.reduce((a, x) => a + x.used, 0))} pages utilisées sur ${nf(rows.reduce((a, x) => a + x.given, 0))} données`;
+      const used = rows.reduce((a, x) => a + x.used, 0), given = rows.reduce((a, x) => a + x.given, 0);
+      $('keys-sum').textContent = `${nf(rows.length)} clé(s) · ${nf(used)} pages utilisées sur ${nf(given)} données (${pctTxt(used, given)})`;
       $('key-list').innerHTML = rows.slice(0, 1000).map((x) => `<tr><td>${day(x.created_at)}</td><td><span class="type ${x.type}">${TYPES[x.type]}${x.converted ? ' → achat' : ''}</span></td>
         <td class="k">${esc(x.key)}</td><td>${esc(x.note || x.email || '') || '<span class="muted">—</span>'}</td>
-        <td class="n">${nf(x.given)}</td><td class="n">${nf(x.used)}</td><td class="n">${nf(x.left)}</td><td>${when(x.last_used)}</td>
+        <td class="n">${nf(x.given)}</td><td class="n">${nf(x.used)}</td><td class="n">${pctTxt(x.used, x.given)}</td><td class="n">${nf(x.left)}</td><td>${when(x.last_used)}</td>
         <td><label class="small" title="Mes clés de test : exclues de toutes les statistiques"><input type="checkbox" data-test-key="${esc(x.key)}" ${x.test ? 'checked' : ''}> test</label></td><td>${delBtn(x)}</td></tr>`).join('')
-        || '<tr><td colspan="10" class="muted">Aucune clé.</td></tr>';
+        || '<tr><td colspan="11" class="muted">Aucune clé.</td></tr>';
     }
     $('key-list').addEventListener('change', async (e) => {
       const key = e.target.dataset?.testKey; if (!key) return;
