@@ -1,0 +1,54 @@
+// Détecteur de texte IA sur Cloudflare (Workers Paid requis pour les Containers).
+//
+//   - Le Worker sert l'interface (../frontend/dist) et relaie /api/* au conteneur.
+//   - Le conteneur exécute le backend Python (../backend/Dockerfile), sans accès Internet.
+//   - Accès protégé par Cloudflare Access (voir DEPLOIEMENT.md).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "detecteur",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+
+  // Pas d'adresse *.workers.dev publique : seulement le domaine protégé par Access.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "detecteur.brulelapile.ca", "custom_domain": true }],
+
+  // L'interface React est construite avant chaque déploiement.
+  "build": { "command": "npm --prefix ../frontend run build" },
+  "assets": {
+    "directory": "../frontend/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  "containers": [
+    {
+      "class_name": "DetecteurContainer",
+      "image": "../backend/Dockerfile",
+      "image_build_context": "../backend",
+      // 1 vCPU, 6 Gio de RAM, 12 Go de disque. Pour des analyses plus rapides : standard-3 (2 vCPU).
+      "instance_type": "standard-2",
+      // Phase de test : une seule instance, qui s'endort après 10 min sans requête.
+      "max_instances": 1,
+      // Est de l'Amérique du Nord (le Canada n'existe pas comme région isolée : peut inclure les États-Unis).
+      "constraints": { "regions": ["ENAM"] }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "DETECTEUR", "class_name": "DetecteurContainer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DetecteurContainer"] }],
+
+  "vars": {
+    // Équipe Cloudflare Access, ex. "monequipe" (pour monequipe.cloudflareaccess.com)
+    "ACCESS_TEAM": "",
+    // « Application Audience (AUD) Tag » de l'application Access
+    "ACCESS_AUD": "",
+    // Carte de vérification : nom d'un modèle Gemini actuel. Vide = carte désactivée.
+    // La clé se définit à part, en secret : npx wrangler secret put GEMINI_API_KEY
+    "LLM_MODEL": ""
+  },
+
+  "observability": { "enabled": true }
+}

@@ -14,11 +14,12 @@ calibré, son poids et son explication.
 |---|---|---|
 | 1 | Socle FastAPI, détection du matériel, contrat JSON, registre des jurés | fait |
 | 2 | Pré-vérification forensique + nettoyeur PDF + extraction .txt/.docx/.pdf | fait |
-| 3 | Jurés stylométrie et Fast-DetectGPT, outil de calibration | fait (calibration provisoire, corpus à fournir) |
+| 3 | Jurés stylométrie et Fast-DetectGPT, outil de calibration | fait (calibré sur corpus publics HC3 ; à recalibrer sur des travaux d'élèves) |
 | 4 | Binoculars, classifieurs supervisés, juré sloptotal | à venir |
 | 5 | Frontend React + Vite + TypeScript + Tailwind v4 | en cours (carte de vérification faite) |
 | 5b | Carte de vérification orale « 2 minutes » | fait |
 | 6 | Corpus FR + fine-tuning mDeBERTa ; ImBD (textes retouchés) | à venir |
+| 7 | Mise en ligne sur Cloudflare (Worker + Container + Access) | prêt, phase de test : voir [DEPLOIEMENT.md](DEPLOIEMENT.md) |
 
 ## Installation du backend
 
@@ -174,9 +175,16 @@ npm install
 npm run dev        # http://127.0.0.1:5173, l'API est relayée vers le port 8000
 ```
 
+## Mise en ligne
+
+Sur Cloudflare (forfait Workers Paid) : le Worker sert l'interface et relaie l'API vers
+un conteneur Python sans accès Internet, derrière Cloudflare Access. Image Docker :
+`backend/Dockerfile`. Marche à suivre complète : [DEPLOIEMENT.md](DEPLOIEMENT.md).
+
 ## Confidentialité
 
-- Tout s'exécute localement ; aucune API tierce.
+- En local : tout s'exécute sur la machine ; aucune API tierce.
+- En ligne (Cloudflare) : voir les limites de région et la Loi 25 dans [DEPLOIEMENT.md](DEPLOIEMENT.md#8-confidentialité-à-relire-avant-douvrir-à-dautres-personnes).
 - Le texte analysé n'est ni journalisé ni stocké.
 - Une fois les modèles téléchargés, Hugging Face fonctionne en mode hors ligne.
 - Le juré sloptotal, quand il est activé, n'interroge qu'un conteneur local.

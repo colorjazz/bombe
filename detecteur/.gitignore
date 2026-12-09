@@ -8,3 +8,7 @@ frontend/dist/
 backend/corpus_cache/
 frontend/*.tsbuildinfo
 frontend/dist-demo/
+cloudflare/node_modules/
+cloudflare/.wrangler/
+cloudflare/.dev.vars
+cloudflare/worker-configuration.d.ts
