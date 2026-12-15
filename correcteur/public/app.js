@@ -1533,9 +1533,12 @@ async function annotatedPages(r, { forPrint = false } = {}) {
           }
         }
         ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
-        // Trait de la réponse vers sa note dans la marge.
-        ctx.lineWidth = Math.max(1, 1.2 * u); ctx.globalAlpha = 0.6;
-        ctx.beginPath(); ctx.moveTo(...from); ctx.lineTo(x - pad * 0.4, it.y + mid * 0.6); ctx.stroke(); ctx.globalAlpha = 1;
+        // Trait de la réponse vers sa note dans la marge : seulement quand la réponse perd des points
+        // (les bonnes réponses ont déjà leur ✓ ; des dizaines de traits verts rendaient la copie illisible).
+        if (q.points < q.max) {
+          ctx.lineWidth = Math.max(1, 1.2 * u); ctx.globalAlpha = 0.6;
+          ctx.beginPath(); ctx.moveTo(...from); ctx.lineTo(x - pad * 0.4, it.y + mid * 0.6); ctx.stroke(); ctx.globalAlpha = 1;
+        }
       }
       ctx.font = `bold ${mid}px sans-serif`;
       const heads = it.headLines || [head];
