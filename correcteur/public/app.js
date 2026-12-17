@@ -4175,7 +4175,8 @@ function gBody(step) {
     if (!evals.list && state.key) evalsLoad().then((l) => { if (l.length && guide.step === 'methode') gBuild(); }).catch(() => {});
     return [h('div', { class: 'g-choices' },
       gChoice('points', L('Des points par question', 'Points per question'), L('Examen, questionnaire, exercices : chaque question vaut des points.', 'Test, quiz, exercises: each question is worth points.'), () => pick('points'), !gGrid()),
-      gChoice('grille', L('Avec une grille', 'With a rubric'), L('Rédaction, projet, oral : des critères et des niveaux (A, B, C…).', 'Essay, project, oral: criteria and levels (A, B, C…).'), () => pick('grid'), gGrid())), mine];
+      gChoice('grille', L('Avec une grille', 'With a rubric'), L('Rédaction, projet, oral : des critères et des niveaux (A, B, C…).', 'Essay, project, oral: criteria and levels (A, B, C…).'), () => pick('grid'), gGrid())),
+      ...(mine ? [mine] : [])]; // pas d'évaluation sauvegardée : rien (un null s'afficherait « null »)
   }
   if (step === 'points') {
     const out = [];
