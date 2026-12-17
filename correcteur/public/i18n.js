@@ -293,6 +293,15 @@ const EN = {
   'Vérification de l’orientation des pages…': 'Checking page orientation…',
   'Importation…': 'Importing…',
   'Notes et commentaires selon votre corrigé': 'Marks and feedback based on your answer key', 'Fautes d’orthographe et de grammaire surlignées': 'Spelling and grammar errors highlighted',
+  'Télécharger en PDF': 'Download as PDF', 'Imprimer ou télécharger les copies corrigées': 'Print or download the graded papers',
+  'PDF : un fichier dans vos téléchargements, à envoyer aux élèves ou à garder. Il est créé sur votre appareil.': 'PDF: a file in your downloads, to send to students or keep. It is created on your device.',
+  'Création du PDF…': 'Creating the PDF…', 'PDF téléchargé : il est dans vos téléchargements.': 'PDF downloaded: it is in your downloads.', 'Rien à mettre dans le PDF.': 'Nothing to put in the PDF.',
+  'Imprimer toutes les copies annotées': 'Print all annotated papers', 'La copie corrigée en fichier PDF, pour l’envoyer à l’élève': 'The graded paper as a PDF file, to send to the student',
+  'Nouveau groupe, même barème': 'New group, same grading', 'Effacer les copies et garder le corrigé, la grille et les consignes': 'Erase the papers and keep the answer key, rubric and instructions',
+  'Corriger un autre groupe': 'Grade another group', 'Corriger un autre groupe avec le même barème': 'Grade another group with the same grading',
+  'Efface les copies et les notes ; garde le corrigé, la grille, les consignes et le nom de l’évaluation.': 'Erases the papers and grades; keeps the answer key, rubric, instructions and assessment name.',
+  'Les copies de ce groupe ne sont pas encore enregistrées : téléchargez les notes ou les copies d’abord, car elles seront effacées.': 'This group’s papers are not saved yet: download the grades or papers first, as they will be erased.',
+  'Prêt pour le groupe suivant : le corrigé, la grille et les consignes sont gardés. Ajoutez les copies du nouveau groupe.': 'Ready for the next group: the answer key, rubric and instructions are kept. Add the new group’s papers.',
   'Imprimer toutes les copies…': 'Print all papers…', 'Imprimer cette copie': 'Print this paper', '✓ Note modifiée': '✓ Mark changed',
   'Pendant la correction, gardez l’écran allumé et restez sur cette page.': 'While marking, keep the screen on and stay on this page.',
   'Deux élèves dans la même copie ? Le bouton ✂︎ entre deux pages les sépare. Une copie coupée en deux ? « rattacher à la copie du dessus » la réunit.': 'Two students in one paper? The ✂︎ button between two pages splits them. One paper cut in two? “join to the paper above” puts it back together.',
@@ -445,6 +454,7 @@ const PATTERNS = [
   [/^Supprimer la correction de (.*) \?$/, 'Delete the grading for $1?'],
   [/^Supprimer l'analyse de (.*) \?$/, 'Delete the analysis for $1?'],
   [/^cet élève$/, 'this student'],
+  [/^Création du PDF : (\d+) \/ (\d+)…$/, 'Creating the PDF: $1 / $2…'],
 ];
 
 function translateCause(why) {

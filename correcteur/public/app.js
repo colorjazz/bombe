@@ -706,8 +706,10 @@ function renderSummary() {
   $('profile-all').hidden = toDo < 2 || orthoIntent === 'evolution'; // un seul élève : son bouton dans la carte suffit ; évolution : le profil s'établit seul
   $('profile-all').textContent = `Établir les ${toDo} profils`;
   $('export').textContent = ficheVerify() ? 'Télécharger les vérifications (Excel)' : tr(state.kind === 'lang' ? 'Télécharger le résumé des fautes (Excel)' : 'Télécharger les notes (Excel)');
-  $('print-all').textContent = tr(state.kind === 'lang' ? 'Imprimer ou enregistrer en PDF (toutes les copies annotées)' : 'Imprimer toutes les copies…');
+  $('print-all').textContent = tr(state.kind === 'lang' ? 'Imprimer toutes les copies annotées' : 'Imprimer toutes les copies…');
   $('print-all').disabled = state.running || !state.results.some((r) => tabOf(r) === curTab());
+  $('pdf-all').hidden = $('print-all').hidden; $('pdf-all').disabled = $('print-all').disabled; // juste à côté de « Imprimer »
+  $('new-group').hidden = !state.results.some((r) => !r.demo); $('new-group').disabled = state.running;
   renderCalib();
   gUpdate();
   stUpdate();
@@ -1567,13 +1569,114 @@ function resultSheet(r) {
     <table><thead><tr><th></th><th>${trTo(r.lang || lang, r.grid ? 'Critère' : 'Question')}</th><th>${trTo(r.lang || lang, byLetters(r) ? 'Niveau' : 'Points')}</th><th>${trTo(r.lang || lang, 'Justification')}</th></tr></thead><tbody>${rows}</tbody></table>
     ${r.comment ? `<p class="comment">${escHtml(r.comment)}</p>` : ''}`;
 }
-async function printBatch(list, { copies = true, results = false } = {}) {
+// ---------- Télécharger en PDF ----------
+// Un vrai fichier PDF, sans passer par la fenêtre d'impression : chaque feuille du document d'impression devient
+// une image JPEG (la copie annotée telle quelle ; les fiches, dessinées avec html2canvas), placée sur une page lettre.
+// Le PDF est écrit ici (quelques objets et une table de renvois) : aucune bibliothèque de plus, rien n'est envoyé.
+function pdfFile(pages, title) { // pages : [[{ jpg, w, h, x, y, dw, dh }]], en points depuis le coin supérieur gauche
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const put = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  let next = 3; // 1 : catalogue, 2 : arbre des pages
+  const plan = pages.map((items) => ({ page: next++, content: next++, imgs: items.map(() => next++), items }));
+  const info = next++;
+  const obj = (id, ...body) => { offs[id] = len; put(`${id} 0 obj\n`); body.forEach(put); put('\nendobj\n'); };
+  put('%PDF-1.4\n%\u00e2\u00e3\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Kids [${plan.map((p) => `${p.page} 0 R`).join(' ')}] /Count ${plan.length} >>`);
+  const n2 = (v) => (Math.round(v * 100) / 100).toString();
+  for (const p of plan) {
+    obj(p.page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << ${p.imgs.map((id, i) => `/Im${i} ${id} 0 R`).join(' ')} >> >> /Contents ${p.content} 0 R >>`);
+    const ops = p.items.map((it, i) => `q ${n2(it.dw)} 0 0 ${n2(it.dh)} ${n2(it.x)} ${n2(792 - it.y - it.dh)} cm /Im${i} Do Q`).join('\n');
+    obj(p.content, `<< /Length ${enc.encode(ops).length} >>\nstream\n`, ops, '\nendstream');
+    p.items.forEach((it, i) => obj(p.imgs[i], `<< /Type /XObject /Subtype /Image /Width ${it.w} /Height ${it.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${it.jpg.length} >>\nstream\n`, it.jpg, '\nendstream'));
+  }
+  // Titre du document (UTF-16, pour les accents).
+  const hex = [...String(title)].map((c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
+  obj(info, `<< /Title <FEFF${hex}> /Producer (Brule la pile) >>`);
+  const xref = len;
+  put(`xref\n0 ${next}\n0000000000 65535 f \n${offs.slice(1).map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`);
+  put(`trailer\n<< /Size ${next} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+
+// Nom du fichier sans accents ni espaces : certains navigateurs remplacent sinon le nom par « download ».
+const pdfName = (title) => String(title).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'copies';
+const jpegOf = (canvas) => new Promise((res) => canvas.toBlob(async (b) => res(new Uint8Array(await b.arrayBuffer())), 'image/jpeg', 0.85));
+
+// Document d'impression (HTML) → PDF téléchargé. Les sections de premier niveau sont les blocs : une section
+// « sheet » occupe sa propre page ; les autres (fiches de résultats seules) se suivent et passent à la page suivante
+// quand elles ne tiennent plus. Un bloc trop haut est réduit pour tenir sur la page.
+async function savePdf(html, title, marginMm, progress = () => {}) {
+  const M = (marginMm * 72) / 25.4, CW = 612 - 2 * M, CH = 792 - 2 * M, gap = 6;
+  const cssW = Math.round((CW / 72) * 96); // largeur de la page imprimable, en pixels CSS
+  const frame = h('iframe', { 'aria-hidden': 'true', tabindex: '-1', style: `position:fixed;left:-10000px;top:0;width:${cssW}px;height:1200px;border:0;visibility:hidden` });
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument;
+    doc.open();
+    doc.write(html.replace(/<script>[\s\S]*?<\/script>/g, '').replace('</head>', `<style>@media screen{body{margin:0!important;width:${cssW}px!important;max-width:none!important}
+      .sheet,.page{border:0!important;padding-bottom:0!important;margin-bottom:0!important}.page{height:auto!important}}</style></head>`));
+    doc.close();
+    await Promise.all([...doc.images].map((im) => (im.complete ? null : new Promise((r) => { im.onload = im.onerror = r; }))));
+    const blocks = [...doc.body.children].filter((el) => el.tagName === 'SECTION');
+    const pages = [];
+    let cur = null, y = 0;
+    const place = (shot, own) => {
+      let dw = CW, dh = (shot.h * CW) / shot.w;
+      if (dh > CH) { dw *= CH / dh; dh = CH; }
+      if (own || !cur || y + dh > CH) { cur = []; pages.push(cur); y = 0; }
+      cur.push({ ...shot, x: M + (CW - dw) / 2, y: M + y, dw, dh });
+      y += dh + gap;
+      if (own) cur = null;
+    };
+    for (const [k, el] of blocks.entries()) {
+      progress(k + 1, blocks.length);
+      const img = el.classList.contains('page') && el.children.length === 1 ? el.querySelector('img') : null;
+      let shot;
+      if (img && /^(blob:|data:image\/jpeg)/.test(img.src)) { // copie annotée : l'image JPEG telle quelle, sans perte
+        shot = { jpg: new Uint8Array(await (await fetch(img.src)).arrayBuffer()), w: img.naturalWidth, h: img.naturalHeight };
+      } else {
+        await loadLib('html2canvas');
+        const c = await window.html2canvas(el, { scale: 2, backgroundColor: '#ffffff', logging: false, windowWidth: cssW });
+        shot = { jpg: await jpegOf(c), w: c.width, h: c.height };
+      }
+      place(shot, el.classList.contains('sheet'));
+    }
+    if (!pages.length) throw new Error(tr('Rien à mettre dans le PDF.'));
+    const a = h('a', { href: URL.createObjectURL(pdfFile(pages, title)), download: `${pdfName(title)}.pdf` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  } finally { frame.remove(); }
+}
+
+// Sortie d'une impression : la fenêtre du navigateur (Imprimer) ou un fichier PDF (Télécharger en PDF).
+// La fenêtre s'ouvre au clic : ouverte après le travail, certains navigateurs la bloquent.
+function printOut(pdf, lng) {
+  if (pdf) {
+    return { wait: (msg) => banner('info', msg),
+      done: async (html, title, margin) => {
+        await savePdf(html, title, margin, (k, n) => banner('info', n > 1 ? tr(`Création du PDF : ${k} / ${n}…`) : tr('Création du PDF…')));
+        banner('ok', tr('PDF téléchargé : il est dans vos téléchargements.'));
+      } };
+  }
   const w = window.open('', '_blank');
-  if (!w) { alert(tr('Autorisez les fenêtres surgissantes pour imprimer.')); return; }
-  const wait = (msg) => { w.document.open(); w.document.write(`<!doctype html><html lang="${pl}"><head><meta charset="utf-8"><title>${escHtml(title)}</title></head><body style="font:15px system-ui;margin:24px">${msg}</body></html>`); w.document.close(); };
+  if (!w) { alert(tr('Autorisez les fenêtres surgissantes pour imprimer.')); return null; }
+  return { wait: (msg) => { w.document.open(); w.document.write(`<!doctype html><html lang="${lng}"><head><meta charset="utf-8"></head><body style="font:15px system-ui;margin:24px">${msg}</body></html>`); w.document.close(); },
+    done: (html) => { w.document.open(); w.document.write(html); w.document.close(); } };
+}
+
+async function printBatch(list, { copies = true, results = false, pdf = false } = {}) {
+  const pl = list[0]?.lang || lang;
+  const out = printOut(pdf, pl);
+  if (!out) return;
+  try { await printBatchTo(out, list, { copies, results, pdf }); } catch (err) { banner('err', err.message); }
+}
+async function printBatchTo(out, list, { copies, results, pdf }) {
+  const wait = (msg) => out.wait(msg);
   // Titre de la fenêtre = nom du PDF enregistré : dans la langue des copies, avec le nom de l'élève ou de l'évaluation.
   const pl = list[0]?.lang || lang;
-  const title = list.length === 1 ? `${list[0].name || trTo(pl, 'Copie')} — ${trTo(pl, 'copie corrigée')}`
+  const title = list.length === 1 ? `${list[0].name || `${trTo(pl, 'Copie')} ${list[0].no ?? ''}`.trim()} — ${trTo(pl, 'copie corrigée')}`
     : `${list[0]?.exam ? `${list[0].exam} — ` : ''}${trTo(pl, 'Copies corrigées')}`;
   wait(tr('Préparation de l’impression…'));
   const parts = [];
@@ -1582,8 +1685,7 @@ async function printBatch(list, { copies = true, results = false } = {}) {
     if (results) parts.push(`<section class="result${copies ? ' sheet' : ''}">${resultSheet(r)}</section>`);
     if (copies && r.pageUrls) for (const url of await annotatedPages(r, { forPrint: true })) parts.push(`<section class="sheet page"><img src="${url}"></section>`);
   }
-  w.document.open();
-  w.document.write(`<!doctype html><html lang="${pl}"><head><meta charset="utf-8"><title>${escHtml(title)}</title>
+  await out.done(`<!doctype html><html lang="${pl}"><head><meta charset="utf-8"><title>${escHtml(title)}</title>
     <style>@page{size:letter;margin:8mm}body{margin:0;font:11px/1.35 system-ui,sans-serif;color:#111}
     .sheet{break-after:page;page-break-after:always}.sheet:last-child{break-after:auto;page-break-after:auto}
     .page{height:calc(279.4mm - 16mm);display:flex;align-items:flex-start;justify-content:center}.page img{max-width:100%;max-height:100%;object-fit:contain}
@@ -1592,8 +1694,7 @@ async function printBatch(list, { copies = true, results = false } = {}) {
     table{width:100%;border-collapse:collapse;margin-top:6px}th,td{text-align:left;vertical-align:top;padding:3px 4px;border-top:1px solid #ddd}th{font-size:10px;color:#555}
     td.q{font-weight:700;white-space:nowrap}td.p{white-space:nowrap}.comment{margin:6px 0 0;font-style:italic}
     @media screen{body{margin:16px;max-width:780px}.page{height:auto;border-bottom:1px dashed #bbb;padding-bottom:12px;margin-bottom:12px}}</style></head><body>
-    ${parts.join('')}<script>window.onload=()=>window.print()<\/script></body></html>`);
-  w.document.close();
+    ${parts.join('')}<script>window.onload=()=>window.print()<\/script></body></html>`, title, 8);
 }
 
 // Début des commentaires déjà rédigés pour cette évaluation, sans le nom des élèves : l'IA évite de les répéter.
@@ -1631,6 +1732,7 @@ function simpleActions(r, commentBox) {
         opt(r.showTable ? '▴ Résumé des notes' : '✎ Modifier les notes', () => { r.showTable = !r.showTable; renderResults(); }),
         opt('↻ Réécrire le commentaire', (e) => rewrite(r, commentBox, e.currentTarget)),
         r.pageUrls ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => printBatch([r], { copies: true }) }, icone('imprimante'), tr('Imprimer cette copie')) : null,
+        r.pageUrls ? h('button', { class: 'btn ghost small', type: 'button', textContent: tr('Télécharger en PDF'), onclick: () => printBatch([r], { copies: true, pdf: true }) }) : null,
         opt('Supprimer', () => { if (!confirm(tr(`Supprimer la correction de ${r.name || 'cet élève'} ?`))) return; state.results = state.results.filter((x) => x !== r); renderResults(); }, 'danger'))),
     h('span', { class: 'muted small', textContent: copyLabel(r) }));
 }
@@ -1709,6 +1811,7 @@ function card(r) {
       h('div', { style: 'display:flex;gap:.4rem;flex-wrap:wrap' },
         r.pageUrls ? h('button', { class: 'btn small', type: 'button', textContent: 'Voir la copie corrigée', onclick: () => openCorrected(r) }) : null,
         r.pageUrls ? h('button', { class: 'btn small', type: 'button', textContent: 'Imprimer cette copie', title: 'Imprimer la copie corrigée pour l’élève', onclick: () => printBatch([r], { copies: true }) }) : null,
+        r.pageUrls ? h('button', { class: 'btn small', type: 'button', textContent: 'Télécharger en PDF', title: 'La copie corrigée en fichier PDF, pour l’envoyer à l’élève', onclick: () => printBatch([r], { copies: true, pdf: true }) }) : null,
         h('button', { class: 'btn ghost small', type: 'button', style: 'margin-left:1rem', textContent: 'Supprimer', onclick: () => {
           if (!confirm(tr(`Supprimer la correction de ${r.name || 'cet élève'} ?`))) return;
           state.results = state.results.filter((x) => x !== r); renderResults();
@@ -3024,11 +3127,13 @@ function addErrorForm() {
 // (correction et explication). Une copie (depuis sa vue ou sa carte) ou toutes les copies affichées, en un seul document :
 // « Enregistrer en PDF » dans la fenêtre d'impression donne un PDF de la classe.
 function printViewer() { printLangCopies([viewing]); }
-async function printLangCopies(list) {
-  // La fenêtre s'ouvre tout de suite (au clic) : ouverte après le travail, elle est bloquée par certains navigateurs.
-  const w = window.open('', '_blank');
-  if (!w) { alert(tr('Autorisez les fenêtres surgissantes pour imprimer.')); return; }
-  w.document.write(`<p style="font:15px system-ui;margin:24px">${tr('Préparation de l’impression…')}</p>`);
+async function printLangCopies(list, { pdf = false } = {}) {
+  const out = printOut(pdf, lang); // la fenêtre s'ouvre tout de suite, au clic
+  if (!out) return;
+  try { await printLangTo(out, list); } catch (err) { banner('err', err.message); }
+}
+async function printLangTo(out, list) {
+  out.wait(tr('Préparation de l’impression…'));
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const sheets = [];
   for (const r of list) {
@@ -3063,8 +3168,7 @@ async function printLangCopies(list) {
     }
   }
   const docTitle = list.length === 1 ? `${list[0].name || tr('Copie')} — ${tr('correction de la langue')}` : tr('Correction de la langue');
-  w.document.open();
-  w.document.write(`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${esc(docTitle)}</title>
+  await out.done(`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${esc(docTitle)}</title>
     <style>@page{size:letter;margin:10mm}body{font:10.5px/1.35 system-ui,sans-serif;margin:0;color:#111}
     h1{font-size:14px;margin:0 0 4px}.sheet{break-after:page;page-break-after:always}.sheet:last-child{break-after:auto;page-break-after:auto}
     img{display:block;max-width:100%;max-height:205mm;margin:0 auto 6px;object-fit:contain}
@@ -3076,8 +3180,7 @@ async function printLangCopies(list) {
       const max=(279.4-20)*96/25.4-4;
       document.querySelectorAll('.sheet').forEach((s)=>{const im=s.querySelector('img');
         while(s.offsetHeight>max&&im.offsetHeight>250)im.style.maxHeight=(im.offsetHeight-15)+'px';});
-      window.print();}<\/script></body></html>`);
-  w.document.close();
+      window.print();}<\/script></body></html>`, docTitle, 10);
   state.exported = true;
 }
 
@@ -3200,12 +3303,30 @@ function exportCSV() {
 }
 
 // Une seule fenêtre, dans l'appli (et non trois boîtes du navigateur où un « OK » par réflexe effaçait la clé).
-function endSession() {
+// group : ouverte par « Nouveau groupe, même barème » : seulement ce choix (et de quoi enregistrer les notes avant).
+function endSession(group = false) {
   const has = state.results.length > 0;
   $('end-save').hidden = !has;
   $('end-warn').hidden = !has || state.exported;
+  $('end-warn').textContent = tr(group ? 'Les copies de ce groupe ne sont pas encore enregistrées : téléchargez les notes ou les copies d’abord, car elles seront effacées.'
+    : 'Vos notes ne sont pas encore enregistrées : téléchargez-les ou imprimez-les d\'abord, car tout sera effacé.');
+  $('end-title').textContent = tr(group ? 'Corriger un autre groupe' : 'Terminer la session');
+  $('end-keep').hidden = $('end-forget').hidden = $('end-forget-note').hidden = group;
+  $('end-group').hidden = $('end-group-note').hidden = !has;
   $('end-key').textContent = state.key || '';
   $('end-modal').hidden = false;
+}
+// Nouveau groupe : on efface les copies et les résultats, et on garde tout le barème : corrigé (photos et texte),
+// grille, consignes, nom de l'évaluation, réglages. On revient au dépôt des copies.
+function newGroup() {
+  $('end-modal').hidden = true;
+  Object.assign(state, { results: [], pages: [], status: {}, open: new Set(), exported: true, seq: 0 });
+  ['group', 'search'].forEach((id) => { $(id).value = ''; });
+  $('done-msg').hidden = $('adjust').hidden = true;
+  renderPages(); renderResults(); savePrefs();
+  if (isGuided() && guidedExam()) gSet('copies'); else if (stepsOn()) stGo(2);
+  banner('ok', tr('Prêt pour le groupe suivant : le corrigé, la grille et les consignes sont gardés. Ajoutez les copies du nouveau groupe.'));
+  setTimeout(() => $('banner').scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
 }
 function finishSession(forget) {
   $('end-modal').hidden = true;
@@ -3432,6 +3553,7 @@ document.querySelectorAll('#fiche-modes [data-fiche]').forEach((b) => b.addEvent
   renderOrtho(); emptyText(); renderSummary(); renderResults();
 }));
 $('viewer-print').addEventListener('click', printViewer);
+$('viewer-pdf').addEventListener('click', () => printLangCopies([viewing], { pdf: true }));
 $('viewer-add').addEventListener('click', () => { adding = adding ? null : { stage: 'draw' }; renderViewer(); });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
@@ -3474,17 +3596,22 @@ const printable = () => {
   return state.results.filter((r) => tabOf(r) === 'content' && (!q || `${r.name} ${r.group} ${r.exam} ${r.file}`.toLowerCase().includes(q)))
     .sort((x, y) => (x.no ?? 0) - (y.no ?? 0));
 };
-$('print-all').addEventListener('click', () => {
-  if (state.kind === 'lang') { printLangCopies(shownResults().filter((r) => r.kind === 'lang')); return; }
+const openPrint = (pdf) => {
+  if (state.kind === 'lang') { printLangCopies(shownResults().filter((r) => r.kind === 'lang'), { pdf }); return; }
   $('print-count').textContent = tr(pl(printable().length, 'copie corrigée', 'copies corrigées'));
   $('print-opts').hidden = false;
-});
-$('print-go').addEventListener('click', () => {
+  (pdf ? $('print-pdf') : $('print-go')).focus();
+};
+$('print-all').addEventListener('click', () => openPrint(false));
+$('pdf-all').addEventListener('click', () => openPrint(true));
+const goPrint = (pdf) => {
   const copies = $('print-copies').checked, results = $('print-results').checked;
   if (!copies && !results) return;
   $('print-opts').hidden = true;
-  printBatch(printable(), { copies, results });
-});
+  printBatch(printable(), { copies, results, pdf });
+};
+$('print-go').addEventListener('click', () => goPrint(false));
+$('print-pdf').addEventListener('click', () => goPrint(true));
 document.querySelectorAll('[data-close-print]').forEach((b) => b.addEventListener('click', () => { $('print-opts').hidden = true; }));
 $('awake-ok').addEventListener('click', () => {
   $('awake').hidden = true;
@@ -3499,11 +3626,14 @@ $('run').addEventListener('click', () => {
 });
 $('search').addEventListener('input', renderResults);
 $('export').addEventListener('click', exportCSV);
-$('end').addEventListener('click', endSession);
+$('end').addEventListener('click', () => endSession());
 $('end-keep').addEventListener('click', () => finishSession(false));
 $('end-forget').addEventListener('click', () => finishSession(true));
 $('end-export').addEventListener('click', () => { exportCSV(); $('end-warn').hidden = true; });
 $('end-print').addEventListener('click', () => { $('end-modal').hidden = true; $('print-all').click(); });
+$('end-pdf').addEventListener('click', () => { $('end-modal').hidden = true; $('pdf-all').click(); });
+$('end-group').addEventListener('click', newGroup);
+$('new-group').addEventListener('click', () => endSession(true));
 document.querySelectorAll('[data-close-end]').forEach((b) => b.addEventListener('click', () => { $('end-modal').hidden = true; }));
 
 $('trial').addEventListener('click', () => startTrial());
@@ -3866,7 +3996,9 @@ function gBody(step) {
           () => { flagged.forEach((r) => state.open.add(r.id)); renderResults(); toCards(); }, !left)
           : act('lire', L('Relire les copies corrigées', 'Review the graded papers'), L('Touchez une copie pour voir le détail de sa note.', 'Tap a paper to see how it was graded.'), () => toCards(), !left),
         act('excel', L('Télécharger les notes (Excel)', 'Download the grades (Excel)'), L('Pour votre carnet de notes. Rien n’est conservé ici : téléchargez avant de partir.', 'For your gradebook. Nothing is kept here: download before you leave.'), () => $('export').click()),
-        act('imprimer', L('Imprimer les copies corrigées', 'Print the graded papers'), L('Ou les enregistrer en PDF, pour les remettre aux élèves.', 'Or save them as PDF, to hand back to students.'), () => $('print-all').click())),
+        act('imprimer', L('Imprimer les copies corrigées', 'Print the graded papers'), L('Pour les remettre aux élèves.', 'To hand back to students.'), () => $('print-all').click()),
+        act('imprimer', L('Télécharger en PDF', 'Download as PDF'), L('Un fichier avec les copies corrigées, à envoyer aux élèves ou à garder.', 'A file with the graded papers, to send to students or keep.'), () => $('pdf-all').click()),
+        res.some((r) => !r.demo) ? act('examen', L('Corriger un autre groupe', 'Grade another group'), L('Même corrigé, même grille, mêmes consignes : ajoutez seulement les copies.', 'Same answer key, rubric and instructions: just add the papers.'), () => endSession(true)) : null),
     ];
   }
   return [];

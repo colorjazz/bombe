@@ -367,6 +367,8 @@
           <button id="fiche-checks" class="btn primary" type="button" hidden>Imprimer les fiches vérifiées</button>
           <button id="export" class="btn green" type="button" disabled hidden>Télécharger les notes (Excel)</button>
           <button id="print-all" class="btn" type="button" disabled>Imprimer toutes les copies…</button>
+          <button id="pdf-all" class="btn" type="button" disabled>Télécharger en PDF</button>
+          <button id="new-group" class="btn ghost" type="button" hidden title="Effacer les copies et garder le corrigé, la grille et les consignes">Nouveau groupe, même barème</button>
           <button id="end" class="btn ghost" type="button" disabled>Terminer la session</button>
         </div>
       </div>
@@ -466,7 +468,7 @@
       <div class="stack" style="gap:.5rem">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
         <h2 id="viewer-title" style="margin:0"></h2>
-        <div style="display:flex;gap:.5rem"><button id="viewer-add" class="btn" type="button">+ Ajouter une faute</button><button id="viewer-print" class="btn" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg> Imprimer / PDF</button><button class="btn close-btn" type="button" data-close-viewer aria-label="Fermer">Fermer ✕</button></div>
+        <div style="display:flex;gap:.5rem"><button id="viewer-add" class="btn" type="button">+ Ajouter une faute</button><button id="viewer-print" class="btn" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg> Imprimer</button><button id="viewer-pdf" class="btn" type="button">Télécharger en PDF</button><button class="btn close-btn" type="button" data-close-viewer aria-label="Fermer">Fermer ✕</button></div>
       </div>
       <p id="viewer-hint" class="banner info" hidden style="margin:0">Tracez un cadre sur la copie autour du mot fautif.</p>
       </div>
@@ -497,12 +499,13 @@
   <!-- Clé d'essai -->
   <div id="print-opts" class="modal" hidden>
     <div class="panel stack" style="max-width:440px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Imprimer les copies corrigées</h2><button class="icon-btn" type="button" data-close-print aria-label="Fermer">×</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Imprimer ou télécharger les copies corrigées</h2><button class="icon-btn" type="button" data-close-print aria-label="Fermer">×</button></div>
       <p id="print-count" class="muted small" style="margin:0"></p>
       <label class="toggle"><input id="print-copies" type="checkbox" checked> Les copies complètes, annotées (note, points et notes dans la marge)</label>
       <label class="toggle"><input id="print-results" type="checkbox"> Les fiches de résultats (note, points et justification par question, commentaire)</label>
       <p class="muted small" style="margin:0">Fiches seules : plusieurs par feuille, à découper. Avec les copies : la fiche de chaque élève, puis sa copie.</p>
-      <button id="print-go" class="btn primary big block" type="button">Imprimer</button>
+      <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button id="print-go" class="btn primary" type="button" style="flex:1;white-space:nowrap">Imprimer</button><button id="print-pdf" class="btn" type="button" style="flex:1;white-space:nowrap">Télécharger en PDF</button></div>
+      <p class="muted small" style="margin:0">PDF : un fichier dans vos téléchargements, à envoyer aux élèves ou à garder. Il est créé sur votre appareil.</p>
     </div>
   </div>
   <div id="welcome" class="modal" hidden>
@@ -550,12 +553,14 @@
   </div>
   <div id="end-modal" class="modal" hidden>
     <div class="panel stack" style="max-width:460px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Terminer la session</h2><button class="icon-btn" type="button" data-close-end aria-label="Fermer">×</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><h2 id="end-title" style="margin:0">Terminer la session</h2><button class="icon-btn" type="button" data-close-end aria-label="Fermer">×</button></div>
       <p id="end-warn" class="banner warn small" style="margin:0;display:block" hidden>Vos notes ne sont pas encore enregistrées : téléchargez-les ou imprimez-les d'abord, car tout sera effacé.</p>
-      <div id="end-save" style="display:flex;gap:.5rem;flex-wrap:wrap"><button id="end-export" class="btn green" type="button">Télécharger les notes (Excel)</button><button id="end-print" class="btn" type="button">Imprimer…</button></div>
-      <button id="end-keep" class="btn primary block" type="button">Tout effacer et garder ma clé</button>
+      <div id="end-save" style="display:flex;gap:.5rem;flex-wrap:wrap"><button id="end-export" class="btn green" type="button">Télécharger les notes (Excel)</button><button id="end-print" class="btn" type="button">Imprimer…</button><button id="end-pdf" class="btn" type="button">Télécharger en PDF</button></div>
+      <button id="end-group" class="btn primary block" type="button">Corriger un autre groupe avec le même barème</button>
+      <p id="end-group-note" class="muted small" style="margin:-.25rem 0 0">Efface les copies et les notes ; garde le corrigé, la grille, les consignes et le nom de l’évaluation.</p>
+      <button id="end-keep" class="btn block" type="button">Tout effacer et garder ma clé</button>
       <button id="end-forget" class="btn ghost block" type="button">Tout effacer et retirer ma clé de cet ordinateur</button>
-      <p class="muted small" style="margin:0">Retirer la clé : pour un ordinateur partagé. Elle reste valable ailleurs : notez-la pour utiliser vos pages restantes (<b id="end-key"></b>).</p>
+      <p id="end-forget-note" class="muted small" style="margin:0">Retirer la clé : pour un ordinateur partagé. Elle reste valable ailleurs : notez-la pour utiliser vos pages restantes (<b id="end-key"></b>).</p>
       <button class="btn ghost small" type="button" data-close-end>Annuler</button>
     </div>
   </div>
