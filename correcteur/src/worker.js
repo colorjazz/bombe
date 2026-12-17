@@ -63,7 +63,8 @@ export default {
     const now = Date.now();
     await env.DB.batch([
       env.DB.prepare('DELETE FROM trials WHERE created_at < ?').bind(now - DAY_MS),
-      env.DB.prepare('DELETE FROM access_keys WHERE is_trial = 1 AND created_at < ?').bind(now - 90 * DAY_MS),
+      // Une clé d'essai qui garde des évaluations sauvegardées n'est pas effacée : l'enseignant les perdrait.
+      env.DB.prepare('DELETE FROM access_keys WHERE is_trial = 1 AND created_at < ? AND key NOT IN (SELECT key FROM evaluations)').bind(now - 90 * DAY_MS),
       env.DB.prepare('UPDATE ideas SET ip_hash = NULL WHERE ip_hash IS NOT NULL AND created_at < ?').bind(now - DAY_MS),
       env.DB.prepare('DELETE FROM usage WHERE created_at < ?').bind(now - 365 * DAY_MS),
       env.DB.prepare('DELETE FROM ai_calls WHERE created_at < ?').bind(now - 90 * DAY_MS),
@@ -79,6 +80,8 @@ const ROUTES = {
   'GET /api/admin/keys': adminListKeys, 'POST /api/admin/ai-check': adminAiCheck, 'GET /api/admin/stats': adminStats, 'POST /api/admin/revenue-reset': adminRevenueReset, 'POST /api/admin/setting': adminSetting, 'POST /api/admin/notify-test': adminNotifyTest, 'POST /api/admin/delete-keys': adminDeleteKeys, 'POST /api/admin/insight': adminInsight,
   'POST /api/checkout': checkout,
   'GET /api/claim': claim,
+  'GET /api/evals': evalList, 'GET /api/eval': evalGet, 'POST /api/evals': evalSave, 'POST /api/evals/delete': evalDelete,
+  'POST /api/evals/comments': evalComments, 'POST /api/evals/claim': evalClaim,
   'POST /api/stripe-webhook': stripeWebhook,
   'POST /api/grade': grade,
   'POST /api/split': split,
@@ -126,6 +129,11 @@ const DB_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS referrals (session_id TEXT PRIMARY KEY, code TEXT NOT NULL, referrer_key TEXT NOT NULL, referee_key TEXT NOT NULL,
      referrer_pages INTEGER NOT NULL, referee_pages INTEGER NOT NULL, created_at INTEGER NOT NULL, referrer_paid INTEGER NOT NULL DEFAULT 0, paid_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS referrals_referee ON referrals (referee_key, referrer_paid)`,
+  // « Mes évaluations » : le barème que l'enseignant choisit de garder (corrigé, grille, consignes, réglages,
+  // commentaires types), lié à sa clé. Jamais de copie d'élève, de nom ni de note.
+  `CREATE TABLE IF NOT EXISTS evaluations (id TEXT PRIMARY KEY, key TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL,
+     data TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS evaluations_key ON evaluations (key, updated_at)`,
 ];
 let schemaReady;
 function ensureSchema(env) {
@@ -168,6 +176,90 @@ async function getKey(env, key) {
   const row = await env.DB.prepare('SELECT pages, is_trial FROM access_keys WHERE key = ?').bind(key).first();
   if (!row) throw new HttpError(401, "Clé d'accès inconnue");
   return row;
+}
+
+// ---------- Mes évaluations ----------
+// Le barème d'une évaluation, gardé à la demande de l'enseignant et lié à sa clé : il le retrouve sur tout appareil
+// où il entre sa clé. Le contenu (JSON) est préparé par l'appli : corrigé (texte et photos réduites), grille,
+// consignes, découpage des questions, réglages, commentaires types. Jamais de copie d'élève.
+const MAX_EVALS_PER_KEY = 100;
+const MAX_EVAL_CHARS = 1_900_000; // limite d'une ligne D1 : 2 Mo
+const evalId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+const evalName = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+
+async function evalList(request, env) {
+  const key = bearer(request); await getKey(env, key);
+  const { results } = await env.DB.prepare('SELECT id, name, kind, created_at, updated_at, LENGTH(data) AS size FROM evaluations WHERE key = ? ORDER BY updated_at DESC')
+    .bind(key).all();
+  return json({ evals: results });
+}
+
+async function evalGet(request, env, url) {
+  const key = bearer(request); await getKey(env, key);
+  const row = await env.DB.prepare('SELECT id, name, kind, data, updated_at FROM evaluations WHERE id = ? AND key = ?').bind(url.searchParams.get('id') || '', key).first();
+  if (!row) throw new HttpError(404, 'Évaluation introuvable : elle a peut-être été supprimée.');
+  return json({ ...row, data: JSON.parse(row.data) });
+}
+
+async function evalSave(request, env) {
+  const key = bearer(request); await getKey(env, key);
+  const body = await readJson(request);
+  const name = evalName(body.name);
+  if (!name) throw new HttpError(400, 'Donnez un nom à l’évaluation.');
+  const kind = ['content', 'grid'].includes(body.kind) ? body.kind : 'content';
+  if (!body.data || typeof body.data !== 'object') throw new HttpError(400, 'Évaluation vide.');
+  const data = JSON.stringify(body.data);
+  if (data.length > MAX_EVAL_CHARS) throw new HttpError(413, 'Évaluation trop lourde : retirez des photos du corrigé, ou tapez-le.');
+  const now = Date.now();
+  if (body.id) {
+    const res = await env.DB.prepare('UPDATE evaluations SET name = ?, kind = ?, data = ?, updated_at = ? WHERE id = ? AND key = ?')
+      .bind(name, kind, data, now, String(body.id), key).run();
+    if (res.meta?.changes) return json({ id: String(body.id), name, updated_at: now });
+  }
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM evaluations WHERE key = ?').bind(key).first();
+  if (n.n >= MAX_EVALS_PER_KEY) throw new HttpError(400, `Maximum de ${MAX_EVALS_PER_KEY} évaluations : supprimez-en une avant d’en sauvegarder une autre.`);
+  const id = evalId();
+  await env.DB.prepare('INSERT INTO evaluations (id, key, name, kind, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, key, name, kind, data, now, now).run();
+  return json({ id, name, updated_at: now });
+}
+
+async function evalDelete(request, env) {
+  const key = bearer(request); await getKey(env, key);
+  const { id } = await readJson(request);
+  await env.DB.prepare('DELETE FROM evaluations WHERE id = ? AND key = ?').bind(String(id || ''), key).run();
+  return json({ ok: true });
+}
+
+// Commentaires types : mis à jour seuls (sans toucher au reste du barème), dès que l'enseignant en garde un.
+async function evalComments(request, env) {
+  const key = bearer(request); await getKey(env, key);
+  const { id, comments } = await readJson(request);
+  if (!Array.isArray(comments)) throw new HttpError(400, 'Liste invalide');
+  const row = await env.DB.prepare('SELECT data FROM evaluations WHERE id = ? AND key = ?').bind(String(id || ''), key).first();
+  if (!row) throw new HttpError(404, 'Évaluation introuvable : elle a peut-être été supprimée.');
+  const data = JSON.parse(row.data);
+  data.comments = comments.map((c) => String(c).trim().slice(0, 1500)).filter(Boolean).slice(0, 200);
+  const text = JSON.stringify(data);
+  if (text.length > MAX_EVAL_CHARS) throw new HttpError(413, 'Trop de commentaires types pour cette évaluation.');
+  await env.DB.prepare('UPDATE evaluations SET data = ?, updated_at = ? WHERE id = ? AND key = ?').bind(text, Date.now(), String(id), key).run();
+  return json({ ok: true });
+}
+
+// Récupérer les évaluations d'une autre clé (nouvelle clé achetée sans l'ancienne, par exemple) : connaître
+// l'ancienne clé suffit à prouver qu'elles appartiennent à l'enseignant. Elles passent sur la clé actuelle.
+async function evalClaim(request, env) {
+  const key = bearer(request); await getKey(env, key);
+  const { from } = await readJson(request);
+  const old = String(from || '').trim().toUpperCase();
+  if (!/^CE-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}$/.test(old)) throw new HttpError(400, 'Clé invalide : elle ressemble à CE-XXXXX-XXXXX-XXXXX.');
+  if (old === key) throw new HttpError(400, 'C’est la clé que vous utilisez déjà.');
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM evaluations WHERE key = ?').bind(key).first();
+  const m = await env.DB.prepare('SELECT COUNT(*) AS n FROM evaluations WHERE key = ?').bind(old).first();
+  if (!m.n) throw new HttpError(404, 'Aucune évaluation sauvegardée avec cette clé.');
+  if (n.n + m.n > MAX_EVALS_PER_KEY) throw new HttpError(400, `Ensemble, elles dépasseraient le maximum de ${MAX_EVALS_PER_KEY} évaluations : supprimez-en d’abord quelques-unes.`);
+  await env.DB.prepare('UPDATE evaluations SET key = ? WHERE key = ?').bind(key, old).run();
+  return json({ moved: m.n });
 }
 
 // ---------- Solde et essai gratuit ----------
@@ -242,7 +334,8 @@ async function adminDeleteKeys(request, env) {
   for (const key of list) {
     const paid = await env.DB.prepare('SELECT 1 FROM payments WHERE key = ? LIMIT 1').bind(key).first();
     if (paid) { kept.push(key); continue; }
-    await env.DB.batch([env.DB.prepare('DELETE FROM access_keys WHERE key = ?').bind(key), env.DB.prepare('DELETE FROM gifts WHERE key = ?').bind(key)]);
+    await env.DB.batch([env.DB.prepare('DELETE FROM access_keys WHERE key = ?').bind(key), env.DB.prepare('DELETE FROM gifts WHERE key = ?').bind(key),
+      env.DB.prepare('DELETE FROM evaluations WHERE key = ?').bind(key)]);
     deleted.push(key);
   }
   return json({ deleted, kept });
@@ -333,7 +426,8 @@ async function statsData(env) {
     env.DB.prepare(`SELECT k.key, k.pages AS left, k.is_trial AS trial, k.email, k.created_at, g.pages AS gift, g.note,
         (SELECT SUM(p.pages) FROM payments p WHERE p.key = k.key AND p.session_id NOT LIKE 'cs_test_%') AS bought,
         (SELECT MAX(s.from_trial) FROM payments p JOIN sales s ON s.session_id = p.session_id WHERE p.key = k.key) AS converted,
-        (SELECT MAX(u.created_at) FROM usage u WHERE u.key = k.key AND u.pages > 0) AS last_used
+        (SELECT MAX(u.created_at) FROM usage u WHERE u.key = k.key AND u.pages > 0) AS last_used,
+        (SELECT COUNT(*) FROM evaluations e WHERE e.key = k.key) AS evals
       FROM access_keys k LEFT JOIN gifts g ON g.key = k.key ORDER BY k.created_at DESC LIMIT 3000`),
     env.DB.prepare(`SELECT p.key, p.pages, p.created_at, s.amount, s.from_trial FROM payments p LEFT JOIN sales s ON s.session_id = p.session_id
       WHERE p.session_id NOT LIKE 'cs_test_%' ORDER BY p.created_at DESC LIMIT 1000`),

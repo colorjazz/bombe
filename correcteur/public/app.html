@@ -125,6 +125,11 @@
         </button>
       </div>
     </div>
+    <!-- Mes évaluations : le barème gardé avec la clé (correction de copies seulement). -->
+    <div id="evals-bar" class="evals-bar">
+      <span id="evals-cur" class="evals-cur"><b>Mes évaluations</b> <span class="muted small">· corrigé, grille et consignes, gardés avec votre clé</span></span>
+      <span class="evals-btns"><button id="evals-open" class="btn small" type="button">Ouvrir une évaluation…</button><button id="evals-save" class="btn small" type="button">Sauvegarder cette évaluation</button></span>
+    </div>
     <!-- Mode autonome en trois étapes : une section à la fois ; « Ancienne présentation » remet tout sur une page. -->
     <nav id="steps-bar" class="steps-bar" aria-label="Étapes" hidden><ol>
       <li><button type="button" data-step="1"><span class="c">1</span><span class="t" id="st-t1">Votre évaluation</span></button></li><li class="ln"></li>
@@ -549,6 +554,32 @@
       </div>
       <p id="progress-err" class="small" style="margin:0;color:var(--danger,#b91c1c)"></p>
       <div style="display:flex;gap:.5rem;justify-content:flex-end"><button id="progress-close" class="btn ghost" type="button">Annuler</button><button id="progress-run" class="btn primary" type="button">Comparer</button></div>
+    </div>
+  </div>
+  <div id="evals-modal" class="modal" hidden>
+    <div class="panel stack" style="max-width:600px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Mes évaluations</h2><button class="icon-btn" type="button" data-close-evals aria-label="Fermer">×</button></div>
+      <p class="muted small" style="margin:0">Gardées avec votre clé d’accès : vous les retrouvez sur tout appareil où vous entrez votre clé. Jamais de copie d’élève, de nom ni de note.</p>
+      <div id="evals-list" class="evals-list"></div>
+      <div class="evals-tools">
+        <button id="evals-export" class="btn small" type="button">Télécharger mes évaluations (fichier)</button>
+        <label class="btn small">Importer un fichier<input id="evals-import" type="file" accept=".json,application/json" hidden></label>
+      </div>
+      <details class="evals-claim"><summary>Récupérer les évaluations d’une autre clé</summary>
+        <p class="muted small" style="margin:.4rem 0">Vous avez reçu une nouvelle clé ? Entrez l’ancienne : ses évaluations passent sur la clé que vous utilisez maintenant.</p>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap"><input id="evals-from" type="text" placeholder="CE-XXXXX-XXXXX-XXXXX" autocomplete="off" spellcheck="false" style="flex:1;min-width:14rem"><button id="evals-claim" class="btn small" type="button">Récupérer</button></div>
+      </details>
+      <p class="muted small" style="margin:0">Le fichier sert de copie de sécurité, ou à donner une évaluation à un collègue : il l’importe avec sa propre clé.</p>
+    </div>
+  </div>
+  <div id="evals-save-modal" class="modal" hidden>
+    <div class="panel stack" style="max-width:480px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Sauvegarder cette évaluation</h2><button class="icon-btn" type="button" data-close-evsave aria-label="Fermer">×</button></div>
+      <label class="field">Nom<input id="evals-name" type="text" maxlength="120" placeholder="Ex. : Examen 3 — Révolution tranquille"></label>
+      <div id="evals-what" class="muted small"></div>
+      <div id="evals-cmts" class="evals-cmts"></div>
+      <p class="muted small" style="margin:0">Rien des copies n’est gardé : ni copie, ni nom, ni note.</p>
+      <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button id="evals-update" class="btn primary" type="button" hidden></button><button id="evals-new" class="btn primary" type="button">Sauvegarder</button><button class="btn ghost" type="button" data-close-evsave>Annuler</button></div>
     </div>
   </div>
   <div id="end-modal" class="modal" hidden>

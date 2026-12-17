@@ -90,3 +90,16 @@ CREATE TABLE IF NOT EXISTS referrals (
   paid_at        INTEGER
 );
 CREATE INDEX IF NOT EXISTS referrals_referee ON referrals (referee_key, referrer_paid);
+
+-- « Mes évaluations » : le barème que l'enseignant choisit de garder (corrigé, grille, consignes, réglages,
+-- commentaires types), lié à sa clé. Jamais de copie d'élève, de nom ni de note.
+CREATE TABLE IF NOT EXISTS evaluations (
+  id TEXT PRIMARY KEY,
+  key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS evaluations_key ON evaluations (key, updated_at);

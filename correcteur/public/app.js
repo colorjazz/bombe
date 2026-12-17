@@ -49,6 +49,7 @@ const state = {
   running: false,
   kind: 'content', // 'content' : correction de copies · 'lang' : correction de la langue
   exported: true,
+  evalComments: [], // commentaires types de l'évaluation en cours (Mes évaluations)
 };
 
 // ---------- Petits utilitaires ----------
@@ -116,6 +117,7 @@ function setBalance(pages) {
 }
 
 async function useKey(key) {
+  if (state.key && state.key !== key.trim().toUpperCase()) { evals.list = null; evals.cur = null; evalsBar(); } // autre clé : autres évaluations
   state.key = key.trim().toUpperCase();
   const data = await api('/api/balance');
   store.set(state.key);
@@ -1804,6 +1806,7 @@ function card(r) {
       }))),
     h('label', { class: 'field comment' }, 'Commentaire pour l\'élève',
       commentBox),
+    commentBank(r, commentBox),
     simple ? null : h('button', { class: 'btn ghost small rewrite', type: 'button', textContent: '↻ Réécrire le commentaire', title: 'Selon vos notes et vos niveaux (gratuit)',
       onclick: (e) => rewrite(r, commentBox, e.currentTarget) }),
     simple ? simpleActions(r, commentBox) : h('div', { class: 'card-foot' },
@@ -3335,11 +3338,238 @@ function finishSession(forget) {
   $('mode').value = 'file'; $('per').value = ''; state.modeChosen = state.modeBySelect = false;
   ['exam', 'group', 'rubric', 'search'].forEach((id) => { $(id).value = ''; });
   state.grid = null;
+  evals.cur = null; state.evalComments = []; evalsBar(); // l'évaluation sauvegardée reste avec la clé
   $('done-msg').hidden = $('adjust').hidden = true;
   renderRubric(); renderGrid(); renderPages(); renderResults(); savePrefs();
   if (forget) { store.del(); location.reload(); return; }
   banner('ok', 'Session terminée : tout a été effacé.');
 }
+
+// ---------- Mes évaluations ----------
+// Le barème d'une évaluation (corrigé, grille, consignes, découpage des questions, réglages, commentaires types),
+// gardé sur le serveur avec la clé de l'enseignant, à sa demande. Jamais de copie d'élève, de nom ni de note.
+const evals = { list: null, cur: null }; // cur : { id, name } de l'évaluation ouverte ou sauvegardée dans cette session
+const EVAL_MAX = 1_850_000; // un peu sous la limite du serveur
+const fmtDay = (ms) => new Date(ms).toLocaleDateString(lang === 'en' ? 'en-CA' : 'fr-CA', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function evalsBar() {
+  const c = evals.cur;
+  $('evals-cur').replaceChildren(...(c ? [h('span', { class: 'muted small', textContent: tr('Évaluation ouverte :') }), ' ', h('b', { textContent: c.name })]
+    : [h('b', { textContent: tr('Mes évaluations') }), ' ', h('span', { class: 'muted small', textContent: tr('· corrigé, grille et consignes, gardés avec votre clé') })]));
+  $('evals-save').textContent = tr(c ? 'Sauvegarder les changements' : 'Sauvegarder cette évaluation');
+}
+
+async function evalsLoad() {
+  try { evals.list = (await api('/api/evals')).evals; } catch (err) { evals.list = null; throw err; }
+  return evals.list;
+}
+
+// Ce qui est gardé : les champs du barème tels qu'à l'écran. Photos du corrigé réduites (lisibles par l'IA).
+async function evalCapture(side = 1600, quality = 0.72) {
+  const photos = [];
+  for (const p of state.rubricPages) photos.push({ url: await shrink(p.url, side, quality), docText: p.docText || undefined, file: p.file || undefined });
+  return {
+    v: 1, method: state.method, exam: $('exam').value.trim(), total: $('total').value, perStudent: $('per-student').value,
+    whole: $('whole').value, deep: $('deep').value, language: $('language').checked, outLang: $('out-lang').value,
+    rubric: $('rubric').value, photos, grid: state.grid || null,
+    structure: state.structure && state.structure.key === examKeyNow() ? state.structure.list : null,
+    comments: state.evalComments,
+  };
+}
+async function evalData() {
+  let d = await evalCapture();
+  if (JSON.stringify(d).length > EVAL_MAX) d = await evalCapture(1200, 0.6);
+  if (JSON.stringify(d).length > EVAL_MAX) throw new Error(tr('Le corrigé est trop lourd pour être sauvegardé : retirez quelques photos, ou tapez-le.'));
+  return d;
+}
+
+function evalApply(d) {
+  const set = (id, v) => { if (v == null) return; const el = $(id); if (el.type === 'checkbox') el.checked = !!v; else el.value = String(v); el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); };
+  setMethod(d.method === 'grid' ? 'grid' : 'points');
+  set('exam', d.exam ?? ''); set('total', d.total ?? ''); set('per-student', d.perStudent ?? '');
+  set('whole', d.whole); set('deep', d.deep); set('language', d.language); set('out-lang', d.outLang);
+  set('rubric', d.rubric ?? '');
+  state.rubricPages = (d.photos || []).map((p) => ({ id: uid(), url: p.url, docText: p.docText, file: p.file }));
+  state.grid = d.grid || null; state.gridFromCopy = false;
+  state.evalComments = Array.isArray(d.comments) ? d.comments.slice() : [];
+  renderGrid(); renderRubric();
+  state.structure = d.structure?.length ? { key: examKeyNow(), list: d.structure } : null; // après les champs : même clé d'examen
+  savePrefs(); renderPages(); renderResults();
+}
+
+async function evalOpen(id) {
+  if (state.running) return;
+  const e = await api(`/api/eval?id=${encodeURIComponent(id)}`);
+  evalApply(e.data);
+  evals.cur = { id: e.id, name: e.name };
+  evalsBar();
+  $('evals-modal').hidden = true;
+  if (isGuided() && guidedExam()) gSet('copies'); else if (stepsOn()) stGo(state.pages.length ? 2 : 1);
+  banner('ok', tr(`« ${e.name} » est ouverte : corrigé, grille et consignes sont en place. Ajoutez les copies.`));
+}
+
+function evalsRender() {
+  const box = $('evals-list');
+  if (!evals.list) { box.replaceChildren(h('p', { class: 'muted small', textContent: tr('Chargement…') })); return; }
+  if (!evals.list.length) { box.replaceChildren(h('p', { class: 'muted small', textContent: tr('Aucune évaluation sauvegardée pour l’instant. Préparez votre corrigé ou votre grille, puis « Sauvegarder cette évaluation ».') })); return; }
+  const btn = (label, onclick, cls = 'ghost') => h('button', { class: `btn small ${cls}`, type: 'button', textContent: tr(label), onclick });
+  box.replaceChildren(...evals.list.map((e) => h('div', { class: `evals-row${evals.cur?.id === e.id ? ' cur' : ''}` },
+    h('div', { class: 'who' }, h('b', { textContent: e.name }),
+      h('span', { class: 'muted small', textContent: `${tr(e.kind === 'grid' ? 'Grille' : 'Points par question')} · ${tr(`modifiée le ${fmtDay(e.updated_at)}`)}` })),
+    h('div', { class: 'acts' },
+      btn('Ouvrir', () => evalOpen(e.id).catch((err) => banner('err', err.message)), 'primary'),
+      btn('Renommer', async () => {
+        const name = prompt(tr('Nouveau nom :'), e.name);
+        if (!name || !name.trim() || name.trim() === e.name) return;
+        try {
+          const full = await api(`/api/eval?id=${encodeURIComponent(e.id)}`);
+          await api('/api/evals', { method: 'POST', body: { id: e.id, name: name.trim(), kind: full.kind, data: full.data } });
+          if (evals.cur?.id === e.id) { evals.cur.name = name.trim(); evalsBar(); }
+          await evalsLoad(); evalsRender();
+        } catch (err) { banner('err', err.message); }
+      }),
+      btn('Fichier', () => evalsExport([e]).catch((err) => banner('err', err.message))),
+      btn('Supprimer', async () => {
+        if (!confirm(tr(`Supprimer « ${e.name} » ? Cette évaluation sauvegardée sera effacée.`))) return;
+        try {
+          await api('/api/evals/delete', { method: 'POST', body: { id: e.id } });
+          if (evals.cur?.id === e.id) { evals.cur = null; evalsBar(); }
+          await evalsLoad(); evalsRender();
+        } catch (err) { banner('err', err.message); }
+      }, 'ghost danger')))));
+}
+
+async function evalsShow() {
+  $('evals-modal').hidden = false;
+  evals.list = null; evalsRender();
+  try { await evalsLoad(); } catch (err) { $('evals-list').replaceChildren(h('p', { class: 'small', style: 'color:var(--red)', textContent: err.message })); return; }
+  evalsRender();
+}
+
+// Ce qui sera gardé, en clair, avant de sauvegarder.
+function evalsWhat() {
+  const n = state.rubricPages.length, parts = [];
+  if (n) parts.push(pl(n, byGrid() ? 'page de grille' : 'page de corrigé', byGrid() ? 'pages de grille' : 'pages de corrigé'));
+  if ($('rubric').value.trim()) parts.push(tr('les consignes et précisions'));
+  if (state.grid) parts.push(tr(`la grille (${pl(state.grid.length, 'critère', 'critères')})`));
+  if (Number($('total').value) > 0) parts.push(tr(`le total (${$('total').value} points)`));
+  if (state.structure && state.structure.key === examKeyNow()) parts.push(tr(`le découpage en ${pl(state.structure.list.length, 'question', 'questions')}`));
+  if (state.evalComments.length) parts.push(pl(state.evalComments.length, 'commentaire type', 'commentaires types'));
+  parts.push(tr('les réglages'));
+  return parts;
+}
+function evalsCmts() {
+  const list = state.evalComments;
+  $('evals-cmts').replaceChildren(...(list.length ? [h('b', { class: 'small', textContent: tr('Commentaires types') }), h('ul', {}, list.map((c, i) => h('li', {},
+    h('span', { textContent: c }), h('button', { class: 'icon-btn', type: 'button', textContent: '×', title: tr('Retirer'), 'aria-label': tr('Retirer'),
+      onclick: () => { state.evalComments.splice(i, 1); evalsCmts(); renderResults(); } }))))] : []));
+}
+function evalsSaveShow() {
+  if (!state.rubricPages.length && !$('rubric').value.trim() && !state.grid && !(Number($('total').value) > 0)) {
+    banner('info', tr('Rien à sauvegarder pour l’instant : ajoutez votre corrigé, votre grille ou vos consignes, puis sauvegardez.'));
+    return;
+  }
+  const c = evals.cur;
+  $('evals-name').value = c?.name || $('exam').value.trim();
+  $('evals-what').textContent = `${tr('Sera gardé :')} ${evalsWhat().join(', ')}.`;
+  evalsCmts();
+  $('evals-update').hidden = !c;
+  if (c) $('evals-update').textContent = tr(`Mettre à jour « ${c.name} »`);
+  $('evals-new').textContent = tr(c ? 'Sauvegarder comme nouvelle' : 'Sauvegarder');
+  $('evals-new').classList.toggle('primary', !c); $('evals-new').classList.toggle('ghost', !!c);
+  $('evals-save-modal').hidden = false;
+  $('evals-name').focus();
+}
+async function evalsSave(asNew) {
+  const name = $('evals-name').value.trim();
+  if (!name) { $('evals-name').focus(); return; }
+  const btns = [$('evals-update'), $('evals-new')];
+  btns.forEach((b) => { b.disabled = true; });
+  try {
+    const data = await evalData();
+    const r = await api('/api/evals', { method: 'POST', body: { id: asNew ? undefined : evals.cur?.id, name, kind: byGrid() ? 'grid' : 'content', data } });
+    evals.cur = { id: r.id, name: r.name };
+    evalsBar();
+    $('evals-save-modal').hidden = true;
+    banner('ok', tr(`« ${r.name} » est sauvegardée. Retrouvez-la dans « Ouvrir une évaluation », sur tout appareil où vous entrez votre clé.`));
+    evalsLoad().catch(() => {});
+  } catch (err) { banner('err', err.message); $('evals-save-modal').hidden = true; }
+  btns.forEach((b) => { b.disabled = false; });
+}
+
+// Fichier : copie de sécurité, ou évaluation donnée à un collègue (il l'importe avec sa clé).
+async function evalsExport(list) {
+  if (!list) list = await evalsLoad();
+  if (!list.length) { banner('info', tr('Aucune évaluation à mettre dans le fichier.')); return; }
+  const out = [];
+  for (const e of list) { const f = await api(`/api/eval?id=${encodeURIComponent(e.id)}`); out.push({ name: f.name, kind: f.kind, data: f.data }); }
+  const blob = new Blob([JSON.stringify({ app: 'brulelapile-evaluations', v: 1, evals: out })], { type: 'application/json' });
+  const base = list.length === 1 ? pdfName(list[0].name) : 'mes-evaluations';
+  const a = h('a', { href: URL.createObjectURL(blob), download: `${base}_${new Date().toISOString().slice(0, 10)}.json` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
+async function evalsImport(file) {
+  let doc;
+  try { doc = JSON.parse(await file.text()); } catch { doc = null; }
+  if (doc?.app !== 'brulelapile-evaluations' || !Array.isArray(doc.evals)) throw new Error(tr('Ce fichier n’est pas un fichier « Mes évaluations ».'));
+  let n = 0;
+  for (const e of doc.evals) {
+    if (!e?.name || !e.data) continue;
+    await api('/api/evals', { method: 'POST', body: { name: e.name, kind: e.kind, data: e.data } });
+    n++;
+  }
+  await evalsLoad(); evalsRender();
+  banner('ok', tr(pl(n, 'évaluation importée', 'évaluations importées')));
+}
+
+// Commentaires types : sous le commentaire de chaque copie, pour en insérer un ou garder celui-ci.
+function commentBank(r, box) {
+  const sel = state.evalComments.length ? h('select', { 'aria-label': tr('Insérer un commentaire type'), onchange: (e) => {
+    const c = state.evalComments[Number(e.target.value)];
+    e.target.value = '';
+    if (c == null) return;
+    box.value = box.value.trim() ? `${box.value.trim()}\n${c}` : c;
+    r.comment = box.value; state.exported = false;
+  } }, h('option', { value: '', textContent: tr('Insérer un commentaire type…') }),
+  ...state.evalComments.map((c, i) => h('option', { value: String(i), textContent: c.length > 80 ? `${c.slice(0, 78)}…` : c }))) : null;
+  const keep = h('button', { class: 'btn ghost small', type: 'button', textContent: tr('+ Garder comme commentaire type'),
+    title: tr('Pour le réutiliser avec d’autres copies de cette évaluation (le nom de l’élève est retiré)'), onclick: () => keepComment(r, box.value) });
+  return h('div', { class: 'cbank' }, sel, keep);
+}
+async function keepComment(r, text) {
+  let c = String(text || '').trim();
+  if (!c) { banner('info', tr('Écrivez d’abord le commentaire, puis gardez-le.')); return; }
+  for (const w of String(r.name || '').split(/\s+/).filter((x) => x.length > 1)) c = c.replace(new RegExp(`(?<!\\p{L})${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\p{L})`, 'giu'), tr('[prénom]'));
+  if (!state.evalComments.includes(c)) state.evalComments.push(c);
+  renderResults();
+  if (!evals.cur) { banner('ok', tr('Commentaire type gardé pour cette session. Sauvegardez l’évaluation pour le retrouver la prochaine fois.')); return; }
+  try {
+    await api('/api/evals/comments', { method: 'POST', body: { id: evals.cur.id, comments: state.evalComments } });
+    banner('ok', tr(`Commentaire type gardé dans « ${evals.cur.name} ».`));
+  } catch (err) { banner('err', err.message); }
+}
+
+$('evals-open').addEventListener('click', () => evalsShow());
+$('evals-save').addEventListener('click', evalsSaveShow);
+$('evals-update').addEventListener('click', () => evalsSave(false));
+$('evals-new').addEventListener('click', () => evalsSave(true));
+$('evals-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') evalsSave(!evals.cur); });
+$('evals-export').addEventListener('click', () => evalsExport().catch((err) => banner('err', err.message)));
+$('evals-import').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) evalsImport(f).catch((err) => banner('err', err.message)); });
+$('evals-claim').addEventListener('click', async () => {
+  const from = $('evals-from').value.trim();
+  if (!from) { $('evals-from').focus(); return; }
+  try {
+    const { moved } = await api('/api/evals/claim', { method: 'POST', body: { from } });
+    $('evals-from').value = '';
+    await evalsLoad(); evalsRender();
+    banner('ok', tr(`${pl(moved, 'évaluation récupérée', 'évaluations récupérées')} : elles sont maintenant avec votre clé.`));
+  } catch (err) { banner('err', err.message); }
+});
+document.querySelectorAll('[data-close-evals]').forEach((b) => b.addEventListener('click', () => { $('evals-modal').hidden = true; }));
+document.querySelectorAll('[data-close-evsave]').forEach((b) => b.addEventListener('click', () => { $('evals-save-modal').hidden = true; }));
+evalsBar();
 
 // ---------- Mode caméra ----------
 
@@ -3940,9 +4170,12 @@ function gBody(step) {
   }
   if (step === 'methode') {
     const pick = (m) => { setMethod(m); gBuild(); };
+    const mine = evals.list?.length ? h('button', { type: 'button', class: 'btn ghost', style: 'justify-self:center',
+      textContent: L(`Ou reprendre une de mes évaluations sauvegardées (${evals.list.length})`, `Or reuse one of my saved assessments (${evals.list.length})`), onclick: () => evalsShow() }) : null;
+    if (!evals.list && state.key) evalsLoad().then((l) => { if (l.length && guide.step === 'methode') gBuild(); }).catch(() => {});
     return [h('div', { class: 'g-choices' },
       gChoice('points', L('Des points par question', 'Points per question'), L('Examen, questionnaire, exercices : chaque question vaut des points.', 'Test, quiz, exercises: each question is worth points.'), () => pick('points'), !gGrid()),
-      gChoice('grille', L('Avec une grille', 'With a rubric'), L('Rédaction, projet, oral : des critères et des niveaux (A, B, C…).', 'Essay, project, oral: criteria and levels (A, B, C…).'), () => pick('grid'), gGrid()))];
+      gChoice('grille', L('Avec une grille', 'With a rubric'), L('Rédaction, projet, oral : des critères et des niveaux (A, B, C…).', 'Essay, project, oral: criteria and levels (A, B, C…).'), () => pick('grid'), gGrid())), mine];
   }
   if (step === 'points') {
     const out = [];
@@ -3998,6 +4231,8 @@ function gBody(step) {
         act('excel', L('Télécharger les notes (Excel)', 'Download the grades (Excel)'), L('Pour votre carnet de notes. Rien n’est conservé ici : téléchargez avant de partir.', 'For your gradebook. Nothing is kept here: download before you leave.'), () => $('export').click()),
         act('imprimer', L('Imprimer les copies corrigées', 'Print the graded papers'), L('Pour les remettre aux élèves.', 'To hand back to students.'), () => $('print-all').click()),
         act('imprimer', L('Télécharger en PDF', 'Download as PDF'), L('Un fichier avec les copies corrigées, à envoyer aux élèves ou à garder.', 'A file with the graded papers, to send to students or keep.'), () => $('pdf-all').click()),
+        res.some((r) => !r.demo) ? act('grille', evals.cur ? L('Sauvegarder les changements', 'Save changes') : L('Sauvegarder cette évaluation', 'Save this assessment'),
+          L('Le corrigé, la grille, les consignes et vos commentaires types, pour la prochaine fois. Rien des copies.', 'The answer key, rubric, instructions and your reusable comments, for next time. Nothing from the papers.'), evalsSaveShow) : null,
         res.some((r) => !r.demo) ? act('examen', L('Corriger un autre groupe', 'Grade another group'), L('Même corrigé, même grille, mêmes consignes : ajoutez seulement les copies.', 'Same answer key, rubric and instructions: just add the papers.'), () => endSession(true)) : null),
     ];
   }
